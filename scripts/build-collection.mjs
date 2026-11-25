@@ -21,7 +21,7 @@ import { formatProblems, verifyCollection } from './lib/collection-verify.mjs'
 import { generatePackageManifests } from './lib/manifest.mjs'
 
 /** 根目录内随 dist 分发的文件 */
-const ROOT_DIST_FILES = ['meta.json', 'assets.json', 'tags.json']
+const ROOT_DIST_FILES = ['favicon.ico', 'meta.json', 'assets.json', 'tags.json']
 /** 连整树复制的目录;certs 是公开材料,签名的信任入口 */
 const DIST_TREES = ['assets', 'certs']
 const NEWLINE = String.fromCharCode(10)
