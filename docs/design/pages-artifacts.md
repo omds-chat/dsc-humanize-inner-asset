@@ -21,7 +21,7 @@
 | 扩展名属于 .json、.html、.js、.css | [收录模式与信任锚](collection-and-trust.md) 4.4 与第五节 | 进入整站签名覆盖面 |
 | 扩展名为 .md、.crt、.pub、.sig、.pem | 同上 | 不在覆盖面内: 说明文本、证书与公钥是校验的输入,签名文件本身不签自己 |
 
-包层清单 manifest.json 是 .json,因此同样被整站签名覆盖;它的签名 manifest.json.sig 是清单的字节签名,不进清单自身([包层清单](../../scripts/lib/manifest.mjs))。整站签名在包内生成的 `<文件>.sig` 侧车不属于包内容,不进包层清单覆盖。证书与公钥是 .crt 与 .pub,刻意留在覆盖面之外,避免「清单由证书签、证书又由清单担保」的循环。
+包层清单 manifest.json 是 .json,因此同样被整站签名覆盖;它的签名 manifest.json.sig 是清单的字节签名,不进清单自身([包层清单](../../scripts/lib/manifest.mjs))。整站签名在包内生成的 `<文件>.sig` 侧车不属于包内容,只有签名后的发布校验显式传入 `--allow-site-signature-sidecars` 时才不进包层清单覆盖,源码树与构建读取默认严格。证书与公钥是 .crt 与 .pub,刻意留在覆盖面之外,避免「清单由证书签、证书又由清单担保」的循环。
 
 ## 二、Pages 环境文件结构
 
@@ -60,7 +60,7 @@ dsc-humanize-inner-asset/                     Pages 站点根,即构建产物 di
 
 - 站点没有 HTML 入口页。当前发布物只有 JSON、Markdown 与证书材料,访问站点根不会得到渲染页面;页面形态属于 [收录模式与信任锚](collection-and-trust.md) 第八节未定稿的入口问题。
 - dist/ 不包含源码树的 docs/、specs/、schemas/ 与 scripts/: 构建只复制根索引三件与 assets/、certs/ 两棵整树([构建脚本](../../scripts/build-collection.mjs) 第 24、26 行)。
-- 整站签名会在包内每个 `.json` 旁生成 `.sig` 侧车(如 `0.1.0/asset.json.sig`、作者目录的 `asset_manifest.json.sig`);侧车是发布签名产物,不属于包内容,不进入包层清单覆盖,包校验与清单校验只忽略目标文件存在且扩展名属于签名覆盖范围的侧车。
+- 整站签名会在包内每个 `.json` 旁生成 `.sig` 侧车(如 `0.1.0/asset.json.sig`、作者目录的 `asset_manifest.json.sig`);侧车是发布签名产物,不属于包内容。源码树校验与构建读取默认严格;只有签名后的发布校验显式传入 `--allow-site-signature-sidecars` 时,包校验与清单校验才忽略目标文件存在、路径安全且扩展名属于签名覆盖范围的合法侧车。
 - certs/ 同时出现在站点根与源码树,字节相同,都来自组织的证书库原样复制;站点内这份是分发副本,不是信任锚的第二来源,锚点口径见 [收录模式与信任锚](collection-and-trust.md) 4.2。
 
 ## 三、入口地址与版本化路径
@@ -88,7 +88,7 @@ dsc-humanize-inner-asset/                     Pages 站点根,即构建产物 di
 
 - [.github/workflows/verify-and-build.yml](../../.github/workflows/verify-and-build.yml) 依次做校验、构建、未签名检查、上传未签名 artifact、整站签名、签名后复核与 Pages artifact 上传,并由 deploy 作业部署;签名脚本与验签脚本见 [Pages 整站签名与发布](pages-publishing.md)。
 - 所需的唯一 secret 是 `DSC_HUMANIZE_INNER_ASSET_EEC_SECRET`(合集 EEC 私钥 PEM 文本);公开证书与根证书来自仓库 `certs/`。发布方还需要把 Pages 发布源设为 GitHub Actions;缺 secret 时签名步骤失败,不会部署未签名产物。
-- 本地代码具备:合集校验、`dist/` 构建、未签名检查(`--unsigned`)、证书与待签名文件预演(`--dry-run`)、整站签名脚本(需要调用方提供私钥)与整站验签脚本。真实的私钥签名、CI secret 注入、Pages 部署与 `dsc-humanize` 消费方取件仍需发布方在配置 secret 与 Pages 后运行工作流确认;本地脚本检查不等于部署结果。
+- 本地代码具备:合集校验、`dist/` 构建、未签名检查(`--unsigned`)、证书与待签名文件预演(`--dry-run`)、整站签名脚本(需要调用方提供私钥)、整站验签脚本与侧车自检脚本;签名后的发布校验在工作流中显式传入 `--allow-site-signature-sidecars`,未签名检查保持严格。真实的私钥签名、CI secret 注入、Pages 部署与 `dsc-humanize` 消费方取件仍需发布方在配置 secret 与 Pages 后运行工作流确认;本地脚本检查不等于部署结果。
 
 本文第二节站点树的「签名产物」由该流程生成,具体产物形状与失败语义以 [Pages 整站签名与发布](pages-publishing.md) 为准。
 

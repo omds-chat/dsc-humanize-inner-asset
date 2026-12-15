@@ -163,6 +163,7 @@ dsc-humanize-inner-asset/
     ├── lib/site-signature-sidecar.mjs      site signature sidecar predicate
     ├── lib/site-signing.mjs                site signing helper
     ├── verify-collection.mjs               read-only verification
+    ├── selftest-site-sidecars.mjs          site signature sidecar self-test
     ├── build-collection.mjs                produces dist/
     ├── sign-site.mjs                       site signing
     └── verify-site.mjs                     site signature verification
@@ -177,10 +178,10 @@ To install a package, the consumer (the dsc-humanize asset market) first fetches
 | Item | Content |
 |:---:|:---:|
 | Location | `dist/assets/<author>/<id>/manifest.json`; its signature is `manifest.json.sig` next to it |
-| Coverage | Every file in that package directory except `manifest.json`, `manifest.json.sig` and whole-site signing sidecars (`<target>.sig` whose target exists and has a `.json`, `.html`, `.js` or `.css` extension), that is `versions.json` plus all files of every version directory |
+| Coverage | Every file in that package directory except `manifest.json` and `manifest.json.sig`, that is `versions.json` plus all files of every version directory; only the signed release verification explicitly passed `--allow-site-signature-sidecars` also excludes legitimate whole-site signing sidecars (`<target>.sig` whose target exists and has a `.json`, `.html`, `.js` or `.css` extension) |
 | Entries | `path` relative to the package directory, such as `0.1.0/asset.json`; `sha512` as 128 lowercase hex digits; `bytes` as the file size |
 | Schema version | Top-level `schemaVersion` is `1`; the consumer uses it to decide the manifest shape |
-| Generation | `scripts/build-collection.mjs` hashes the actual bytes in `dist/`; the source tree carries no manifest and version directories stay closed; `.sig` sidecars written into `dist/` by whole-site signing are not package content and are not covered by the manifest |
+| Generation | `scripts/build-collection.mjs` hashes the actual bytes in `dist/`; the source tree carries no manifest and version directories stay closed; source-tree verification and build reading stay strict and do not accept `.sig` sidecars in source packages; legitimate sidecars written into `dist/` by whole-site signing are excluded only in the explicit signed release verification |
 | Signature | In CI, [sign-site.mjs](scripts/sign-site.mjs) signs every `.json` under `dist/` with the collection EEC key injected from a secret, so the signature of `manifest.json` is `manifest.json.sig` (CMS DER, `-binary -md sha512 -nocerts -noattr`) |
 
 The manifest stops at the package layer. The organization's three-layer manifest model also has a release-root layer (L1) and an author layer (L2); this collection publishes neither, because the integrity of pages and indexes is covered by the site signature, and the manifest only answers "is every file of this package the one that was released".
@@ -190,7 +191,7 @@ The manifest stops at the package layer. The organization's three-layer manifest
 | Site signature (per-file `.sig` plus `web_files.json`) | Pages and indexes replaced after release | When the consumer verifies the signature |
 | Package manifest (`manifest.json` plus `manifest.json.sig`) | Package files replaced with different bytes | When the consumer installs and compares SHA-512, or before release when verification runs |
 
-Both are issued by the same collection EEC and do not form a cycle: the manifest is itself a `.json` and is therefore covered by the site signature, while the manifest does not list itself, `manifest.json.sig` or the `.sig` sidecars generated in `dist/` by whole-site signing. Replacing the manifest breaks its own signature; replacing a package file breaks the manifest comparison. Either change surfaces on one side.
+Both are issued by the same collection EEC and do not form a cycle: the manifest is itself a `.json` and is therefore covered by the site signature, while the manifest does not list itself or `manifest.json.sig`, and signed release verification does not list whole-site signing sidecars. Replacing the manifest breaks its own signature; replacing a package file breaks the manifest comparison. Either change surfaces on one side.
 
 Directory and field rules are in [assets/README.md](assets/README.md).
 
@@ -244,15 +245,17 @@ Any failed step aborts publication; no partial output is published.
 node scripts/verify-collection.mjs --dir .             # read-only verification
 node scripts/verify-collection.mjs --dir . --json      # JSON output
 node scripts/verify-collection.mjs --dir . --self-test # package rule self-test
+node scripts/selftest-site-sidecars.mjs                # signature sidecar path and release-mode self-test
 node scripts/build-collection.mjs --dir . --out dist   # build after verification, including manifests
-node scripts/verify-collection.mjs --dir dist --spec-dir . --require-manifests --require-manifest-signatures
-                                                       # pre-release check of dist/: manifests and signatures must be in place
+node scripts/verify-collection.mjs --dir dist --spec-dir . --require-manifests --require-manifest-signatures --allow-site-signature-sidecars
+                                                       # signed release check: explicitly allow legitimate site signing sidecars
 node scripts/verify-site.mjs --dir dist --unsigned      # check unsigned output: no .sig, web_files.json or eec.pem
 node scripts/sign-site.mjs --dir dist --dry-run         # check certificate and sign target list; no key read, no writes
 ```
 
 - The scripts have no dependencies and use Node built-ins plus the system `openssl`; no install step. In collection verification, manifest signatures fall back to a warning that only inspects the signature shape when openssl is unavailable; the site-signing and site-verification scripts require OpenSSL 3.0 or newer.
 - Verification and build use no private keys; the signing script uses a private key only when the caller provides it through an environment variable or argument; certificates are only parsed and chained, never generated or replaced.
+- Source-tree verification, build reading and unsigned release checks stay strict and reject `.sig` sidecars in packages; only signed release verification explicitly passed `--allow-site-signature-sidecars` allows legitimate whole-site signing sidecars, and it still requires the sidecar target to exist, the path to be safe and free of symbolic links, and rejects other unregistered files and orphan `.sig` files.
 - `--unsigned` needs neither a private key nor OpenSSL; `--dry-run` reads only the public certificate and lists target files without reading a private key or writing files. Real local signing requires the publisher to provide the collection EEC private key through `DSC_HUMANIZE_INNER_ASSET_EEC_SECRET` or `--key` and run `node scripts/sign-site.mjs --dir dist --require-key`; verification is `node scripts/verify-site.mjs --dir dist --root-ca certs/dsc-humanize/dsc-humanize-root-ca.crt`. See [Pages site signing and publishing](docs/design/pages-publishing.md) for the full procedure.
 - A missing package manifest is only a warning by default (backward compatible), while an incomplete manifest or a hash mismatch is always an error; use `--require-manifests` and `--require-manifest-signatures` to turn the two absences into errors when checking a release directory.
 - `--spec-dir` lets verification read the specification area from the source tree, because `dist/` does not contain `specs/`.

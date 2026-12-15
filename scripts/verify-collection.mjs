@@ -9,7 +9,7 @@
  * 用法:
  *   node scripts/verify-collection.mjs --dir .
  *   node scripts/verify-collection.mjs --dir . --json
- *   node scripts/verify-collection.mjs --dir dist --require-manifests --require-manifest-signatures
+ *   node scripts/verify-collection.mjs --dir dist --require-manifests --require-manifest-signatures --allow-site-signature-sidecars
  *   node scripts/verify-collection.mjs --self-test
  */
 import { formatProblems, verifyCollection } from './lib/collection-verify.mjs'
@@ -27,6 +27,7 @@ function usage() {
     '  --spec-dir <目录>           规范区所在目录,默认取合集目录;校验不含 specs/ 的 dist/ 副本时指向源码树',
     '  --require-manifests         缺包层清单按错误处理;校验发布目录时使用,源码树默认只警告',
     '  --require-manifest-signatures 缺清单签名按错误处理;校验发布目录时使用',
+    '  --allow-site-signature-sidecars 仅签名后的发布目录校验使用:忽略合法整站签名 .sig 侧车;源码树与构建默认严格',
     '  --self-test                 运行资产包规则自检,不校验合集',
     '  --help                      显示本说明',
     '',
@@ -36,7 +37,7 @@ function usage() {
 function parseArgs(argv) {
   const options = {
     dir: '.', collectionName: null, json: false, selfTest: false, help: false,
-    requireManifests: false, requireManifestSignatures: false, specDir: null,
+    requireManifests: false, requireManifestSignatures: false, allowSiteSignatureSidecars: false, specDir: null,
   }
   for (let index = 0; index < argv.length; index += 1) {
     const arg = argv[index]
@@ -57,6 +58,7 @@ function parseArgs(argv) {
       case '--spec-dir': options.specDir = take(); break
       case '--require-manifests': options.requireManifests = true; break
       case '--require-manifest-signatures': options.requireManifestSignatures = true; break
+      case '--allow-site-signature-sidecars': options.allowSiteSignatureSidecars = true; break
       case '--self-test': options.selfTest = true; break
       case '--help':
       case '-h': options.help = true; break
@@ -107,6 +109,7 @@ function main() {
     collectionName: options.collectionName,
     requireManifests: options.requireManifests,
     requireManifestSignatures: options.requireManifestSignatures,
+    allowSiteSignatureSidecars: options.allowSiteSignatureSidecars,
     specDir: options.specDir === null ? undefined : options.specDir,
   })
 

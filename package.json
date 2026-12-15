@@ -22,7 +22,8 @@
     "sign": "node scripts/sign-site.mjs --dir dist",
     "sign:dry-run": "node scripts/sign-site.mjs --dir dist --dry-run",
     "verify:site": "node scripts/verify-site.mjs --dir dist --root-ca certs/dsc-humanize/dsc-humanize-root-ca.crt",
-    "self-test": "node scripts/verify-collection.mjs --dir . --self-test"
+    "self-test": "node scripts/verify-collection.mjs --dir . --self-test",
+    "self-test:sidecars": "node scripts/selftest-site-sidecars.mjs"
   },
   "keywords": [
     "dsc",

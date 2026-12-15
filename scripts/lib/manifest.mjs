@@ -9,10 +9,10 @@
  * 发布流程命令(openssl cms -sign -binary -md sha512 -outform DER -nocerts -noattr),由 CI 用
  * 合集 EEC 私钥对 dist/ 内的 .json 一并生成;本地没有私钥时清单保持未签名,校验只警告。
  *
- * 清单覆盖范围是包目录内除 manifest.json、manifest.json.sig 与整站签名侧车
- * (<目标文件>.sig,且目标文件真实存在、目标扩展名属于整站签名覆盖范围)之外的全部文件。
- * 只有签名侧车放行,其它未登记的文件仍按清单覆盖缺口报错;哈希算法全组织统一为 SHA-512,
- * 条目按 path 字典序排列,同一份内容总是同一串字节。
+ * 清单覆盖范围默认是包目录内除 manifest.json 与 manifest.json.sig 之外的全部文件;
+ * 只有签名后的发布校验显式允许整站签名侧车时,才额外排除目标文件真实存在且目标扩展名
+ * 属于整站签名覆盖范围的 <目标文件>.sig。源码树与构建默认严格,不静默忽略包内 .sig;
+ * 哈希算法全组织统一为 SHA-512,条目按 path 字典序排列,同一份内容总是同一串字节。
  */
 import { spawnSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
@@ -62,14 +62,19 @@ function sha512OfFile(path) {
 }
 
 /**
- * 列出包目录里需要进清单的文件:除清单自身、清单签名与整站签名侧车之外的全部文件。
+ * 列出包目录里需要进清单的文件:默认除清单自身与清单签名之外的全部文件;
+ * 只有 allowSiteSignatureSidecars 为 true 时再排除合法整站签名侧车。
  * @param {string} packageDir 包目录
+ * @param {{allowSiteSignatureSidecars?: boolean}} [options] 发布校验选项
  * @returns {Array<string>} 相对包目录的正斜杠路径,按字典序排序
  */
-export function listManifestFiles(packageDir) {
-  return listFilesRecursive(packageDir).filter(
-    (rel) => !MANIFEST_SELF.has(rel) && !isSiteSignatureSidecar(rel, packageDir),
-  )
+export function listManifestFiles(packageDir, options = {}) {
+  const allowSidecars = options.allowSiteSignatureSidecars === true
+  return listFilesRecursive(packageDir).filter((rel) => {
+    if (MANIFEST_SELF.has(rel)) return false
+    if (allowSidecars && isSiteSignatureSidecar(rel, packageDir)) return false
+    return true
+  })
 }
 
 /**
@@ -224,6 +229,7 @@ function readManifest(manifestPath, manifestRel, report) {
  * @param {boolean} [input.requireManifest] 缺清单是否按错误处理,默认按警告
  * @param {boolean} [input.requireSignature] 缺清单签名是否按错误处理,默认按警告
  * @param {boolean} [input.verifySignature] 是否用 openssl 验签,默认是
+ * @param {boolean} [input.allowSiteSignatureSidecars] 发布校验是否显式允许整站签名侧车,默认否
  * @returns {object|null} 清单摘要;缺清单时返回 null
  */
 export function verifyPackageManifest({
@@ -234,6 +240,7 @@ export function verifyPackageManifest({
   requireManifest = false,
   requireSignature = false,
   verifySignature = true,
+  allowSiteSignatureSidecars = false,
 }) {
   const manifestRel = packageRel + '/' + MANIFEST_FILE
   const manifestPath = join(packageDir, MANIFEST_FILE)
@@ -293,11 +300,14 @@ export function verifyPackageManifest({
     listed.set(item.path, item)
   })
 
-  const expected = listManifestFiles(packageDir)
+  const expected = listManifestFiles(packageDir, { allowSiteSignatureSidecars })
   const expectedSet = new Set(expected)
+  const coverageScope = allowSiteSignatureSidecars
+    ? '自身、自身签名与整站签名侧车'
+    : '自身与自身签名'
   for (const rel of expected) {
     if (!listed.has(rel)) {
-      report.error('MANIFEST_PATH_MISSING', manifestRel + ' 漏记文件 ' + rel + ';清单必须覆盖包目录内除自身、自身签名与整站签名侧车之外的全部文件', manifestRel)
+      report.error('MANIFEST_PATH_MISSING', manifestRel + ' 漏记文件 ' + rel + ';清单必须覆盖包目录内除' + coverageScope + '之外的全部文件', manifestRel)
     }
   }
   for (const rel of listed.keys()) {

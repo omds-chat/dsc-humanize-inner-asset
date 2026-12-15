@@ -6,7 +6,8 @@
  * 只读取文件,不修改任何内容;verify-collection.mjs 与 build-collection.mjs 共用本模块。
  *
  * 失败语义:结构与清单错误记为错误,阻断发布;证书链与包关联的辅助结论记为警告,不阻断。
- * 这里不做任何签名与证书签发:证书只做解析、链校验与公钥配对,不产生新证书。
+ * 默认严格校验源码树与未签名发布目录,不忽略包内 .sig;只有 options.allowSiteSignatureSidecars
+ * 为 true 的签名后发布校验才允许合法整站签名侧车。这里不做任何签名与证书签发。
  */
 
 import { readFileSync, readdirSync, statSync } from 'node:fs'
@@ -360,7 +361,7 @@ function inspectAuthorManifest({ root, report }) {
 
 /* ---------- 作者目录与包目录 ---------- */
 
-function inspectAuthor({ root, author, report }) {
+function inspectAuthor({ root, author, report, allowSiteSignatureSidecars }) {
   const authorRel = ASSETS_DIR + '/' + author
   const authorDir = join(root, ASSETS_DIR, author)
   if (!isDirectory(authorDir)) {
@@ -398,8 +399,8 @@ function inspectAuthor({ root, author, report }) {
       presentDirs.add(name)
       return
     }
-    if (!AUTHOR_FILES.has(name) && !isSiteSignatureSidecar(name, authorDir)) {
-      report.error('AUTHOR_ENTRY_UNEXPECTED', authorRel + '/' + name + ' 不是作者目录允许的条目;只允许 asset_manifest.json、其整站签名侧车 asset_manifest.json.sig、可选的 README.md 与包目录', authorRel + '/' + name)
+    if (!AUTHOR_FILES.has(name) && !(allowSiteSignatureSidecars && isSiteSignatureSidecar(name, authorDir))) {
+      report.error('AUTHOR_ENTRY_UNEXPECTED', authorRel + '/' + name + ' 不是作者目录允许的条目;只允许 asset_manifest.json、可选的 README.md 与包目录,签名后的发布校验显式允许时再允许 asset_manifest.json.sig 侧车', authorRel + '/' + name)
     }
   })
   presentDirs.forEach((name) => {
@@ -467,10 +468,10 @@ function inspectVersions({ entry, packageDir, packageRel, report }) {
   return { listed, latest: data.latest }
 }
 
-function inspectPackageVersion({ entry, version, versionDir, versionRel, spec, schemas, report, stats }) {
+function inspectPackageVersion({ entry, version, versionDir, versionRel, spec, schemas, report, stats, allowSiteSignatureSidecars }) {
   let tree
   try {
-    tree = readPackageTree(versionDir)
+    tree = readPackageTree(versionDir, { allowSiteSignatureSidecars })
   } catch (error) {
     report.error('PACKAGE_READ_FAILED', versionRel + ' 无法读取:' + error.message, versionRel)
     return null
@@ -495,7 +496,7 @@ function inspectPackageVersion({ entry, version, versionDir, versionRel, spec, s
   return summary
 }
 
-function inspectPackage({ root, entry, authorContext, spec, schemas, report, stats, manifestOptions, certs }) {
+function inspectPackage({ root, entry, authorContext, spec, schemas, report, stats, manifestOptions, certs, allowSiteSignatureSidecars }) {
   const packageRel = authorContext.authorRel + '/' + entry.id
   const packageDir = join(authorContext.authorDir, entry.id)
   if (!isDirectory(packageDir)) {
@@ -514,7 +515,9 @@ function inspectPackage({ root, entry, authorContext, spec, schemas, report, sta
       report.error('VERSION_DIR_MISSING', '版本目录不存在:' + versionRel, versionRel)
       return
     }
-    const summary = inspectPackageVersion({ entry, version, versionDir, versionRel, spec, schemas, report, stats })
+    const summary = inspectPackageVersion({
+      entry, version, versionDir, versionRel, spec, schemas, report, stats, allowSiteSignatureSidecars,
+    })
     if (version === versions.latest) latestSummary = summary
   })
 
@@ -538,6 +541,7 @@ function inspectPackage({ root, entry, authorContext, spec, schemas, report, sta
     requireManifest: manifestOptions.requireManifests,
     requireSignature: manifestOptions.requireManifestSignatures,
     verifySignature: manifestOptions.verifyManifestSignature,
+    allowSiteSignatureSidecars,
   })
   if (manifest !== null) {
     stats.manifests += 1
@@ -564,6 +568,7 @@ function inspectPackage({ root, entry, authorContext, spec, schemas, report, sta
  * @param {boolean} [options.requireManifests] 缺包层清单是否按错误处理;默认按警告,校验发布目录时打开
  * @param {boolean} [options.requireManifestSignatures] 缺清单签名是否按错误处理;默认按警告
  * @param {boolean} [options.verifyManifestSignature] 是否用 openssl 验清单签名,默认验;没有 openssl 时只警告
+ * @param {boolean} [options.allowSiteSignatureSidecars] 是否允许签名后的整站签名侧车,默认否
  * @param {string} [options.specDir] 规范区所在目录,默认取合集目录;校验 dist/ 这类不含 specs/ 的副本时指向源码树
  * @returns {{ok: boolean, root: string, collectionName: string, errorCount: number, warningCount: number, problems: Array<object>, stats: object, packages: Array<object>, certificates: object}}
  */
@@ -576,6 +581,7 @@ export function verifyCollection(collectionDir, options = {}) {
     requireManifestSignatures: options.requireManifestSignatures === true,
     verifyManifestSignature: options.verifyManifestSignature !== false,
   }
+  const allowSiteSignatureSidecars = options.allowSiteSignatureSidecars === true
   // 清单签名用本合集自己的公开材料验:根证书是信任锚,EEC 是签名证书
   const manifestCerts = { rootCertPath: join(root, CERT_ROOT_PATH), eecCertPath: join(root, CERT_EEC_PATH) }
   const packages = []
@@ -653,7 +659,7 @@ export function verifyCollection(collectionDir, options = {}) {
       report.warn('AUTHOR_NOT_REGISTERED', '作者 ' + entry.author + ' 未在 ' + AUTHOR_MANIFEST_PATH + ' 中登记', AUTHOR_MANIFEST_PATH)
     }
     if (!authorCache.has(entry.author)) {
-      authorCache.set(entry.author, inspectAuthor({ root, author: entry.author, report }))
+      authorCache.set(entry.author, inspectAuthor({ root, author: entry.author, report, allowSiteSignatureSidecars }))
     }
     const authorContext = authorCache.get(entry.author)
     if (!authorContext) return
@@ -663,7 +669,7 @@ export function verifyCollection(collectionDir, options = {}) {
         authorContext.authorRel + '/asset_manifest.json')
     }
     const packageIndex = inspectPackage({
-      root, entry, authorContext, spec, schemas, report, stats, manifestOptions, certs: manifestCerts,
+      root, entry, authorContext, spec, schemas, report, stats, manifestOptions, certs: manifestCerts, allowSiteSignatureSidecars,
     })
     if (packageIndex) packages.push(packageIndex)
   })
@@ -672,7 +678,7 @@ export function verifyCollection(collectionDir, options = {}) {
   // 却忘了写 assets.json 条目的情况,也能让空集合同样检查作者目录本身。
   registeredAuthors.forEach((author) => {
     if (!authorCache.has(author)) {
-      authorCache.set(author, inspectAuthor({ root, author, report }))
+      authorCache.set(author, inspectAuthor({ root, author, report, allowSiteSignatureSidecars }))
     }
   })
 
@@ -693,6 +699,7 @@ export function verifyCollection(collectionDir, options = {}) {
         report,
         certs: manifestCerts,
         verifySignature: manifestOptions.verifyManifestSignature,
+        allowSiteSignatureSidecars,
       })
     })
   })

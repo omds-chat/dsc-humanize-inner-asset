@@ -290,8 +290,10 @@ const emptyTree = () => ({ files: new Map(), dirs: new Set(), rootEntries: new M
 /**
  * 把一个包目录读进内存树。只读,不写回。
  * @param {string} dir 包目录
+ * @param {{allowSiteSignatureSidecars?: boolean}} [options] 仅签名后发布校验显式允许整站签名侧车
  */
-export function readPackageTree(dir) {
+export function readPackageTree(dir, options = {}) {
+  const allowSiteSignatureSidecars = options.allowSiteSignatureSidecars === true
   const tree = emptyTree()
   readdirSync(dir).sort().forEach((name) => {
     const abs = path.join(dir, name)
@@ -306,14 +308,14 @@ export function readPackageTree(dir) {
           tree.dirs.add(childRel)
           return
         }
-        /* 整站签名侧车 <文件>.sig 只有目标文件真实存在时才跳过,其它文件仍按包内容校验拒绝。 */
-        if (isSiteSignatureSidecar(childRel, dir)) return
+        /* 只有发布校验显式允许时才跳过合法整站签名侧车,源码树与构建默认严格。 */
+        if (allowSiteSignatureSidecars && isSiteSignatureSidecar(childRel, dir)) return
         tree.files.set(childRel, readFileSync(childAbs, 'utf8'))
       })
       return
     }
     if (stat.isFile()) {
-      if (isSiteSignatureSidecar(name, dir)) return
+      if (allowSiteSignatureSidecars && isSiteSignatureSidecar(name, dir)) return
       tree.rootEntries.set(name, 'file')
       tree.files.set(name, readFileSync(abs, 'utf8'))
     }

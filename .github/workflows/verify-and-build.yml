@@ -63,6 +63,10 @@ jobs:
       - name: Self-test package rules
         run: node scripts/verify-collection.mjs --dir . --self-test
 
+      # 整站签名侧车路径与发布校验模式自检: 只使用仓库源码夹具与临时目录, 不使用任何私钥或证书。
+      - name: Self-test signature sidecar validation
+        run: node scripts/selftest-site-sidecars.mjs
+
       # 合集自洽性校验: 结构、清单、资产包、标签词表与公开证书材料。
       # 证书只做解析、链校验与公钥配对, 不生成也不替换。
       - name: Verify collection
@@ -125,9 +129,10 @@ jobs:
         run: node scripts/sign-site.mjs --dir dist --eec certs/dsc-humanize-inner-asset/dsc-humanize-inner-asset-eec.crt --require-key
 
       # 签名后复核: 包层清单必须带签名, 整站签名与证书链必须通过。
+      # 只有这一步显式允许合法整站签名 .sig 侧车; 源码树校验、构建读取与未签名发布检查保持严格。
       - name: Verify signed distribution
         run: |
-          node scripts/verify-collection.mjs --dir dist --spec-dir . --require-manifests --require-manifest-signatures
+          node scripts/verify-collection.mjs --dir dist --spec-dir . --require-manifests --require-manifest-signatures --allow-site-signature-sidecars
           node scripts/verify-site.mjs --dir dist --eec dist/eec.pem --root-ca certs/dsc-humanize/dsc-humanize-root-ca.crt
 
       - name: Configure Pages

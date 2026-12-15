@@ -10,6 +10,7 @@
  * 合集 EEC 私钥在 dist/ 上完成,产物为逐文件 <文件>.sig、web_files.json 与 eec.pem。
  * 包层清单就在 dist/ 的包目录里,是普通的 .json,因此同一轮整站签名会为它产出
  * manifest.json.sig,消费方安装时按这个名字读清单签名;本地没有私钥时清单保持未签名。
+ * 构建读取的源码树默认严格校验,不接受源码包内的 .sig 侧车;侧车只由签名步骤写入 dist/。
  *
  * 用法:
  *   node scripts/build-collection.mjs --dir . --out dist

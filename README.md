@@ -163,6 +163,7 @@ dsc-humanize-inner-asset/
     ├── lib/site-signature-sidecar.mjs      整站签名侧车判定
     ├── lib/site-signing.mjs                整站签名工具
     ├── verify-collection.mjs               只读校验
+    ├── selftest-site-sidecars.mjs          整站签名侧车自检
     ├── build-collection.mjs                生成 dist/
     ├── sign-site.mjs                       整站签名
     └── verify-site.mjs                     整站签名校验
@@ -179,10 +180,10 @@ dsc-humanize-inner-asset/
 | 项目 | 内容 |
 |:---:|:---:|
 | 位置 | `dist/assets/<author>/<id>/manifest.json`;签名是同目录的 `manifest.json.sig` |
-| 覆盖 | 该包目录内除 `manifest.json`、`manifest.json.sig` 与整站签名侧车(目标文件存在且扩展名为 `.json`、`.html`、`.js`、`.css` 的 `<目标文件>.sig`)之外的全部文件,即 `versions.json` 与各版本目录下的包内文件 |
+| 覆盖 | 该包目录内除 `manifest.json` 与 `manifest.json.sig` 之外的全部文件,即 `versions.json` 与各版本目录下的包内文件;仅在签名后的发布校验显式传入 `--allow-site-signature-sidecars` 时,再排除合法整站签名侧车(目标文件存在且扩展名为 `.json`、`.html`、`.js`、`.css` 的 `<目标文件>.sig`) |
 | 条目 | `path` 相对包目录,如 `0.1.0/asset.json`;`sha512` 为 128 位小写十六进制;`bytes` 为文件字节数 |
 | 结构版本 | 顶层 `schemaVersion` 当前为 `1`,消费方按它判定清单形状 |
-| 生成 | `scripts/build-collection.mjs` 按 `dist/` 里的实际字节计算;源码树不放清单,版本目录保持封闭;发布时整站签名写入 `dist/` 的 `.sig` 侧车不属于包内容,不进入清单覆盖 |
+| 生成 | `scripts/build-collection.mjs` 按 `dist/` 里的实际字节计算;源码树不放清单,版本目录保持封闭;源码树校验与构建读取默认严格,不接受源码包内的 `.sig` 侧车;发布时整站签名写入 `dist/` 的合法侧车仅在显式发布校验中排除,不进入清单覆盖 |
 | 签名 | CI 中 [sign-site.mjs](scripts/sign-site.mjs) 用 secret 注入的合集 EEC 私钥对 `dist/` 内 `.json` 一并签名,`manifest.json` 的签名就是 `manifest.json.sig`(CMS DER,`-binary -md sha512 -nocerts -noattr`) |
 
 清单只到包这一层。组织约定的三层清单模型里还有发布目录根(L1)与作者目录(L2)两层,本合集当前不发布这两层:页面与索引的完整性由整站签名覆盖,清单只回答「这个包的每个文件是不是发布时的那一份」。
@@ -192,7 +193,7 @@ dsc-humanize-inner-asset/
 | 整站签名(逐文件 `.sig` 与 `web_files.json`) | 分发出去的页面与索引被替换 | 消费方校验签名时 |
 | 包层清单(`manifest.json` 与 `manifest.json.sig`) | 包内文件被换成别的字节 | 消费方安装、逐文件比对 SHA-512 时;或发布前校验时 |
 
-两者都由同一张合集 EEC 签发,不构成循环:清单本身是 `.json`,也在整站签名覆盖面内,而清单不登记清单自身、`manifest.json.sig` 与整站签名在 `dist/` 生成的 `.sig` 侧车。换掉清单会让清单签名验不过,换掉包内文件会让清单比对失败,任一处改动都会在其中一侧暴露。签名细节见 [收录模式与信任锚](docs/design/collection-and-trust.md)。
+两者都由同一张合集 EEC 签发,不构成循环:清单本身是 `.json`,也在整站签名覆盖面内,而清单不登记清单自身、`manifest.json.sig`,签名后的发布校验也不登记整站签名侧车。换掉清单会让清单签名验不过,换掉包内文件会让清单比对失败,任一处改动都会在其中一侧暴露。签名细节见 [收录模式与信任锚](docs/design/collection-and-trust.md)。
 
 包的目录与字段规范见 [assets/README.md](assets/README.md)。
 
@@ -246,15 +247,17 @@ dsc-humanize-inner-asset/
 node scripts/verify-collection.mjs --dir .            # 只读校验,不写文件
 node scripts/verify-collection.mjs --dir . --json     # 以 JSON 输出结果
 node scripts/verify-collection.mjs --dir . --self-test # 资产包规则自检
+node scripts/selftest-site-sidecars.mjs                # 整站签名侧车路径与发布模式自检
 node scripts/build-collection.mjs --dir . --out dist  # 校验通过后生成 dist/ 与包层清单
-node scripts/verify-collection.mjs --dir dist --spec-dir . --require-manifests --require-manifest-signatures
-                                                       # 发布前复核 dist/:清单必须齐全,签名必须就位
+node scripts/verify-collection.mjs --dir dist --spec-dir . --require-manifests --require-manifest-signatures --allow-site-signature-sidecars
+                                                       # 签名后的发布复核:显式允许合法整站签名侧车
 node scripts/verify-site.mjs --dir dist --unsigned      # 检查未签名构建产物:无 .sig、web_files.json、eec.pem
 node scripts/sign-site.mjs --dir dist --dry-run         # 检查证书与待签名文件清单,不读私钥、不写文件
 ```
 
 - 脚本零依赖,只用 Node 内置模块与系统 `openssl`;不需要安装依赖。合集校验中的清单验签在没有 openssl 时只警告并核对签名形状;整站签名与验签脚本需要 OpenSSL 3.0 及以上版本。
 - 校验与构建不涉及任何私钥;签名脚本只在调用方通过环境变量或参数提供私钥时使用私钥;证书只被解析与验链,不会被生成或替换。
+- 源码树校验、构建读取与未签名发布检查默认严格,包内出现 `.sig` 侧车会报错;只有签名后的发布目录校验显式传入 `--allow-site-signature-sidecars` 才放行合法整站签名侧车,且仍要求侧车目标存在、路径安全且不含符号链接,其它未登记文件和无目标 `.sig` 仍被拒绝。
 - `--unsigned` 检查不需要私钥,也不需要 OpenSSL;`--dry-run` 只读取公开证书并列出待签名文件,不读取私钥、不写出文件。真实本地签名需要发布方通过 `DSC_HUMANIZE_INNER_ASSET_EEC_SECRET` 或 `--key` 提供合集 EEC 私钥后执行 `node scripts/sign-site.mjs --dir dist --require-key`,验签命令为 `node scripts/verify-site.mjs --dir dist --root-ca certs/dsc-humanize/dsc-humanize-root-ca.crt`;完整说明见 [Pages 整站签名与发布](docs/design/pages-publishing.md)。
 - 校验按包声明的 `formatVersion` 判定格式特性:1.0.0 包不得使用 `examples` 类型、`exclude_keywords`、`patterns` 与规则 `dimension`;已收录的 1.0.0 包仍可校验通过。
 - 包层清单缺失默认只警告(存量兼容),清单存在但覆盖不全或哈希不符一律按错误;发布目录复核时用 `--require-manifests` 与 `--require-manifest-signatures` 把两种缺失升为错误。
