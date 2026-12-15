@@ -21,7 +21,7 @@
 | 扩展名属于 .json、.html、.js、.css | [收录模式与信任锚](collection-and-trust.md) 4.4 与第五节 | 进入整站签名覆盖面 |
 | 扩展名为 .md、.crt、.pub、.sig、.pem | 同上 | 不在覆盖面内: 说明文本、证书与公钥是校验的输入,签名文件本身不签自己 |
 
-包层清单 manifest.json 是 .json,因此同样被整站签名覆盖;它的签名 manifest.json.sig 是清单的字节签名,不进清单自身([包层清单](../../scripts/lib/manifest.mjs) 第 27-28 行)。证书与公钥是 .crt 与 .pub,刻意留在覆盖面之外,避免「清单由证书签、证书又由清单担保」的循环。
+包层清单 manifest.json 是 .json,因此同样被整站签名覆盖;它的签名 manifest.json.sig 是清单的字节签名,不进清单自身([包层清单](../../scripts/lib/manifest.mjs))。整站签名在包内生成的 `<文件>.sig` 侧车不属于包内容,不进包层清单覆盖。证书与公钥是 .crt 与 .pub,刻意留在覆盖面之外,避免「清单由证书签、证书又由清单担保」的循环。
 
 ## 二、Pages 环境文件结构
 
@@ -56,10 +56,11 @@ dsc-humanize-inner-asset/                     Pages 站点根,即构建产物 di
     └── dsc-humanize-inner-asset/             合集 EEC 证书与其公钥
 ```
 
-三点说明:
+四点说明:
 
 - 站点没有 HTML 入口页。当前发布物只有 JSON、Markdown 与证书材料,访问站点根不会得到渲染页面;页面形态属于 [收录模式与信任锚](collection-and-trust.md) 第八节未定稿的入口问题。
 - dist/ 不包含源码树的 docs/、specs/、schemas/ 与 scripts/: 构建只复制根索引三件与 assets/、certs/ 两棵整树([构建脚本](../../scripts/build-collection.mjs) 第 24、26 行)。
+- 整站签名会在包内每个 `.json` 旁生成 `.sig` 侧车(如 `0.1.0/asset.json.sig`、作者目录的 `asset_manifest.json.sig`);侧车是发布签名产物,不属于包内容,不进入包层清单覆盖,包校验与清单校验只忽略目标文件存在且扩展名属于签名覆盖范围的侧车。
 - certs/ 同时出现在站点根与源码树,字节相同,都来自组织的证书库原样复制;站点内这份是分发副本,不是信任锚的第二来源,锚点口径见 [收录模式与信任锚](collection-and-trust.md) 4.2。
 
 ## 三、入口地址与版本化路径

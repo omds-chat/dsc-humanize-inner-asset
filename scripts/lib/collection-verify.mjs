@@ -14,6 +14,7 @@ import { X509Certificate, createPublicKey } from 'node:crypto'
 import { basename, join, resolve } from 'node:path'
 import { CONTENT_TYPE_SET, loadSpec, readPackageTree, validatePackage } from './asset-package.mjs'
 import { verifyPackageManifest } from './manifest.mjs'
+import { isSiteSignatureSidecar } from './site-signature-sidecar.mjs'
 
 /** 合集根目录必需的文件。tags.json 是标签词表,缺词表等于不校验标签,不能当作可选文件 */
 export const ROOT_REQUIRED_FILES = ['meta.json', 'assets.json', 'tags.json']
@@ -397,8 +398,8 @@ function inspectAuthor({ root, author, report }) {
       presentDirs.add(name)
       return
     }
-    if (!AUTHOR_FILES.has(name)) {
-      report.error('AUTHOR_ENTRY_UNEXPECTED', authorRel + '/' + name + ' 不是作者目录允许的条目;只允许 asset_manifest.json、可选的 README.md 与包目录', authorRel + '/' + name)
+    if (!AUTHOR_FILES.has(name) && !isSiteSignatureSidecar(name, authorDir)) {
+      report.error('AUTHOR_ENTRY_UNEXPECTED', authorRel + '/' + name + ' 不是作者目录允许的条目;只允许 asset_manifest.json、其整站签名侧车 asset_manifest.json.sig、可选的 README.md 与包目录', authorRel + '/' + name)
     }
   })
   presentDirs.forEach((name) => {

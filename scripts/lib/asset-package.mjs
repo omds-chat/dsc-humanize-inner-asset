@@ -12,6 +12,7 @@
 
 import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs'
 import path from 'node:path'
+import { isSiteSignatureSidecar } from './site-signature-sidecar.mjs'
 
 /** 五类内容类型,顺序与规范 3.1 一致 */
 export const CONTENT_TYPES = ['persona', 'labels', 'strategies', 'injection', 'examples']
@@ -300,15 +301,19 @@ export function readPackageTree(dir) {
       tree.rootEntries.set(name, 'dir')
       readdirSync(abs).sort().forEach((child) => {
         const childAbs = path.join(abs, child)
+        const childRel = name + '/' + child
         if (statSync(childAbs).isDirectory()) {
-          tree.dirs.add(name + '/' + child)
+          tree.dirs.add(childRel)
           return
         }
-        tree.files.set(name + '/' + child, readFileSync(childAbs, 'utf8'))
+        /* 整站签名侧车 <文件>.sig 只有目标文件真实存在时才跳过,其它文件仍按包内容校验拒绝。 */
+        if (isSiteSignatureSidecar(childRel, dir)) return
+        tree.files.set(childRel, readFileSync(childAbs, 'utf8'))
       })
       return
     }
     if (stat.isFile()) {
+      if (isSiteSignatureSidecar(name, dir)) return
       tree.rootEntries.set(name, 'file')
       tree.files.set(name, readFileSync(abs, 'utf8'))
     }

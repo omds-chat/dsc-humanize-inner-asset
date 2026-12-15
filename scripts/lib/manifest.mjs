@@ -9,13 +9,16 @@
  * 发布流程命令(openssl cms -sign -binary -md sha512 -outform DER -nocerts -noattr),由 CI 用
  * 合集 EEC 私钥对 dist/ 内的 .json 一并生成;本地没有私钥时清单保持未签名,校验只警告。
  *
- * 清单覆盖范围是包目录内除 manifest.json 与 manifest.json.sig 之外的全部文件,哈希算法
- * 全组织统一为 SHA-512,条目按 path 字典序排列,同一份内容总是同一串字节。
+ * 清单覆盖范围是包目录内除 manifest.json、manifest.json.sig 与整站签名侧车
+ * (<目标文件>.sig,且目标文件真实存在、目标扩展名属于整站签名覆盖范围)之外的全部文件。
+ * 只有签名侧车放行,其它未登记的文件仍按清单覆盖缺口报错;哈希算法全组织统一为 SHA-512,
+ * 条目按 path 字典序排列,同一份内容总是同一串字节。
  */
 import { spawnSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import { readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
+import { isSiteSignatureSidecar } from './site-signature-sidecar.mjs'
 
 /** 清单文件名与签名后缀,与消费方读取口径一致 */
 export const MANIFEST_FILE = 'manifest.json'
@@ -59,12 +62,14 @@ function sha512OfFile(path) {
 }
 
 /**
- * 列出包目录里需要进清单的文件:除清单自身与其签名之外的全部文件。
+ * 列出包目录里需要进清单的文件:除清单自身、清单签名与整站签名侧车之外的全部文件。
  * @param {string} packageDir 包目录
  * @returns {Array<string>} 相对包目录的正斜杠路径,按字典序排序
  */
 export function listManifestFiles(packageDir) {
-  return listFilesRecursive(packageDir).filter((rel) => !MANIFEST_SELF.has(rel))
+  return listFilesRecursive(packageDir).filter(
+    (rel) => !MANIFEST_SELF.has(rel) && !isSiteSignatureSidecar(rel, packageDir),
+  )
 }
 
 /**
@@ -292,7 +297,7 @@ export function verifyPackageManifest({
   const expectedSet = new Set(expected)
   for (const rel of expected) {
     if (!listed.has(rel)) {
-      report.error('MANIFEST_PATH_MISSING', manifestRel + ' 漏记文件 ' + rel + ';清单必须覆盖包目录内除自身与签名之外的全部文件', manifestRel)
+      report.error('MANIFEST_PATH_MISSING', manifestRel + ' 漏记文件 ' + rel + ';清单必须覆盖包目录内除自身、自身签名与整站签名侧车之外的全部文件', manifestRel)
     }
   }
   for (const rel of listed.keys()) {

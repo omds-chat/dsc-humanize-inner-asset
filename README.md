@@ -114,7 +114,7 @@ dist/<文件>.sig、dist/web_files.json、dist/eec.pem
 - 符合 [资产包规范](https://github.com/omds-chat/dsc-humanize-asset-template/blob/main/specs/asset-package-spec.md):元数据字段封闭、类型声明与内容双向一致、内容项字段合法。
 - 包标识全局唯一,包目录名、版本目录名与元数据一致。
 - 内容变化递增版本号,不改写已发布版本。
-- 不含可执行内容、模板表达式、签名材料与用户当前使用状态。
+- 资产包源码不含可执行内容、模板表达式、签名材料与用户当前使用状态;整站签名在发布时生成的 `.sig` 侧车不属于包内容。
 - 维护者愿意回应使用者的问题。
 
 不收录需要脚本、需要外部服务、或无法用规范校验的包。
@@ -160,6 +160,7 @@ dsc-humanize-inner-asset/
 └── scripts/
     ├── lib/asset-package.mjs               资产包判定
     ├── lib/collection-verify.mjs           合集判定
+    ├── lib/site-signature-sidecar.mjs      整站签名侧车判定
     ├── lib/site-signing.mjs                整站签名工具
     ├── verify-collection.mjs               只读校验
     ├── build-collection.mjs                生成 dist/
@@ -178,10 +179,10 @@ dsc-humanize-inner-asset/
 | 项目 | 内容 |
 |:---:|:---:|
 | 位置 | `dist/assets/<author>/<id>/manifest.json`;签名是同目录的 `manifest.json.sig` |
-| 覆盖 | 该包目录内除 `manifest.json` 与 `manifest.json.sig` 之外的全部文件,即 `versions.json` 与各版本目录下的包内文件 |
+| 覆盖 | 该包目录内除 `manifest.json`、`manifest.json.sig` 与整站签名侧车(目标文件存在且扩展名为 `.json`、`.html`、`.js`、`.css` 的 `<目标文件>.sig`)之外的全部文件,即 `versions.json` 与各版本目录下的包内文件 |
 | 条目 | `path` 相对包目录,如 `0.1.0/asset.json`;`sha512` 为 128 位小写十六进制;`bytes` 为文件字节数 |
 | 结构版本 | 顶层 `schemaVersion` 当前为 `1`,消费方按它判定清单形状 |
-| 生成 | `scripts/build-collection.mjs` 按 `dist/` 里的实际字节计算;源码树不放清单,版本目录保持封闭 |
+| 生成 | `scripts/build-collection.mjs` 按 `dist/` 里的实际字节计算;源码树不放清单,版本目录保持封闭;发布时整站签名写入 `dist/` 的 `.sig` 侧车不属于包内容,不进入清单覆盖 |
 | 签名 | CI 中 [sign-site.mjs](scripts/sign-site.mjs) 用 secret 注入的合集 EEC 私钥对 `dist/` 内 `.json` 一并签名,`manifest.json` 的签名就是 `manifest.json.sig`(CMS DER,`-binary -md sha512 -nocerts -noattr`) |
 
 清单只到包这一层。组织约定的三层清单模型里还有发布目录根(L1)与作者目录(L2)两层,本合集当前不发布这两层:页面与索引的完整性由整站签名覆盖,清单只回答「这个包的每个文件是不是发布时的那一份」。
@@ -191,7 +192,7 @@ dsc-humanize-inner-asset/
 | 整站签名(逐文件 `.sig` 与 `web_files.json`) | 分发出去的页面与索引被替换 | 消费方校验签名时 |
 | 包层清单(`manifest.json` 与 `manifest.json.sig`) | 包内文件被换成别的字节 | 消费方安装、逐文件比对 SHA-512 时;或发布前校验时 |
 
-两者都由同一张合集 EEC 签发,不构成循环:清单本身是 `.json`,也在整站签名覆盖面内,而清单不登记清单自身与 `manifest.json.sig`。换掉清单会让清单签名验不过,换掉包内文件会让清单比对失败,任一处改动都会在其中一侧暴露。签名细节见 [收录模式与信任锚](docs/design/collection-and-trust.md)。
+两者都由同一张合集 EEC 签发,不构成循环:清单本身是 `.json`,也在整站签名覆盖面内,而清单不登记清单自身、`manifest.json.sig` 与整站签名在 `dist/` 生成的 `.sig` 侧车。换掉清单会让清单签名验不过,换掉包内文件会让清单比对失败,任一处改动都会在其中一侧暴露。签名细节见 [收录模式与信任锚](docs/design/collection-and-trust.md)。
 
 包的目录与字段规范见 [assets/README.md](assets/README.md)。
 
