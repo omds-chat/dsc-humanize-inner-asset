@@ -7,7 +7,7 @@
   "properties": {
     "formatVersion": {
       "$ref": "#/$defs/semver",
-      "description": "格式版本,当前 1.0.0;加载方按主版本选择校验规则"
+      "description": "格式版本,当前 1.1.0;加载方按主版本选择校验规则"
     },
     "id": {
       "$ref": "#/$defs/packageId",
@@ -86,9 +86,10 @@
         "persona",
         "labels",
         "strategies",
-        "injection"
+        "injection",
+        "examples"
       ],
-      "description": "内容类型标识:人物设定、分类标签集、策略规则、注入文本;不接受四类之外的取值"
+      "description": "内容类型标识:人物设定、分类标签集、策略规则、注入文本、对比示例;不接受五类之外的取值。examples 为 1.1.0 新增,声明可选"
     }
   }
 }

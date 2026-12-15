@@ -1,9 +1,10 @@
 /**
  * 资产包校验:资产包格式在本仓库内的机器判据,只使用 Node 内置模块。
  *
- * 判据来源是 dsc-humanize-asset-template 的规范 1.0.0,其 Schema 以只读副本形式放在
- * 本仓库的 specs/ 与 schemas/。这里只做结构与取值校验,不解释内容语义,不联网,
- * 不执行包内任何内容。
+ * 判据来源是 dsc-humanize-asset-template 的规范 1.1.0,其 Schema 以只读副本形式放在
+ * 本仓库的 specs/ 与 schemas/。脚本按包声明的 formatVersion 判定 1.1.0 新增特性:
+ * 1.0.0 包仍按 1.0.0 规则校验,1.1.0 包开放 examples、exclude_keywords、patterns 与
+ * 规则 dimension。这里只做结构与取值校验,不解释内容语义,不联网,不执行包内任何内容。
  *
  * 一个包就是一个目录:asset.json 加若干已声明的类型目录。本模块校验单个包,
  * 合集层面的目录、清单与版本规则由 collection-verify.mjs 负责。
@@ -12,20 +13,25 @@
 import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs'
 import path from 'node:path'
 
-/** 四类内容类型,顺序与规范 3.1 一致 */
-export const CONTENT_TYPES = ['persona', 'labels', 'strategies', 'injection']
+/** 五类内容类型,顺序与规范 3.1 一致 */
+export const CONTENT_TYPES = ['persona', 'labels', 'strategies', 'injection', 'examples']
 export const CONTENT_TYPE_SET = new Set(CONTENT_TYPES)
 export const TYPE_LABELS = {
   persona: '人物设定',
   labels: '分类标签集',
   strategies: '策略规则',
   injection: '注入文本',
+  examples: '对比示例',
 }
+/** 1.1.0 新增特性的版本门槛:按此版本及以上判定的包才允许使用这些特性 */
+const FEATURE_VERSION = '1.1.0'
+/** 组织惯例:锚定短语模式一律 ^...$,不带内联 flags; (?:、(?<、(?=、(?! 不在此列 */
+const INLINE_FLAG_PATTERN = /\(\?[a-z]+(?:-[a-z]+)?[:)]/
 /** 包根目录的元数据文件名 */
 export const METADATA_FILE = 'asset.json'
 /** 规范区:版本登记与 Schema 路径 */
 const SPEC_VERSION_FILE = path.join('specs', 'spec-version.json')
-const SPEC_KEYS = ['package', 'persona', 'labels', 'strategies', 'injection']
+const SPEC_KEYS = ['package', 'persona', 'labels', 'strategies', 'injection', 'examples']
 const ALLOWED_ROOT_FILES = new Set([METADATA_FILE, 'README.md'])
 
 /** 校验脚本支持的 JSON Schema 关键字;出现其他关键字即视为脚本缺陷 */
@@ -232,7 +238,7 @@ const validateSchema = (schema, value, at, root, code, issues, depth) => {
 /* ---------- 规范区 ---------- */
 
 /**
- * 读取规范区:版本登记与四类内容的 Schema。
+ * 读取规范区:版本登记与五类内容的 Schema。
  * 路径取自 specs/spec-version.json 的 schemas 字段,与其在模板仓库中的相对位置一致。
  * @param {string} rootDir 合集根目录
  * @returns {{spec: object, schemas: object}}
@@ -343,11 +349,70 @@ const typeFiles = (tree, type) => [...tree.files.keys()].filter((relPath) => rel
 
 const majorOf = (version) => String(version).split('.')[0]
 
+const parseSemver = (value) => {
+  const match = /^(\d+)\.(\d+)\.(\d+)$/.exec(String(value))
+  if (match === null) return null
+  return [Number(match[1]), Number(match[2]), Number(match[3])]
+}
+
+const atLeast = (version, base) => {
+  const left = parseSemver(version)
+  const right = parseSemver(base)
+  if (left === null || right === null) return false
+  for (let index = 0; index < 3; index += 1) {
+    if (left[index] !== right[index]) return left[index] > right[index]
+  }
+  return true
+}
+
+const checkLabelExtras = (doc, relPath, allowsNewFeatures, effectiveVersion, issues) => {
+  if (!allowsNewFeatures && (Array.isArray(doc.exclude_keywords) || Array.isArray(doc.patterns))) {
+    issues.push(issue('PACKAGE_FORMAT_FEATURE', relPath,
+      'exclude_keywords 与 patterns 是 ' + FEATURE_VERSION + ' 新增的字段;按格式版本 ' + effectiveVersion + ' 判定时不允许使用'))
+  }
+  const keywordSet = new Set()
+  if (Array.isArray(doc.keywords)) {
+    doc.keywords.forEach((item) => {
+      if (typeof item === 'string') keywordSet.add(item)
+    })
+  }
+  if (Array.isArray(doc.exclude_keywords)) {
+    doc.exclude_keywords.forEach((item) => {
+      if (typeof item === 'string' && keywordSet.has(item)) {
+        issues.push(issue('PACKAGE_LABELS_KEYWORD_EXCLUDED', relPath,
+          '排除词 ' + JSON.stringify(item) + ' 同时出现在 keywords 与 exclude_keywords 里;排除先行会让该关键词永远失效'))
+      }
+    })
+  }
+  if (!Array.isArray(doc.patterns)) return
+  doc.patterns.forEach((pattern, index) => {
+    const at = relPath + '/patterns/' + String(index)
+    if (typeof pattern !== 'string') return
+    if (!pattern.startsWith('^') || !pattern.endsWith('$')) {
+      issues.push(issue('PACKAGE_LABELS_PATTERN_INVALID', at,
+        '锚定短语模式必须以 ^ 开头、以 $ 结尾: ' + JSON.stringify(pattern)))
+      return
+    }
+    if (INLINE_FLAG_PATTERN.test(pattern)) {
+      issues.push(issue('PACKAGE_LABELS_PATTERN_FLAGS', at, '锚定短语模式不允许内联 flags: ' + JSON.stringify(pattern)))
+    }
+    let compiled = null
+    try {
+      compiled = new RegExp(pattern)
+    } catch {
+      compiled = null
+    }
+    if (compiled === null) {
+      issues.push(issue('PACKAGE_LABELS_PATTERN_INVALID', at, '锚定短语模式无法编译: ' + JSON.stringify(pattern)))
+    }
+  })
+}
+
 /**
  * 校验一个已读入内存的包。
  * @param {{files: Map<string, string>, dirs: Set<string>, rootEntries: Map<string, string>}} tree 包树
  * @param {{format_version: string}} spec 规范版本登记
- * @param {object} schemas 四类内容与元数据的 Schema
+ * @param {object} schemas 五类内容与元数据的 Schema
  * @returns {{issues: Array<object>, summary: object}}
  */
 export function validatePackage(tree, spec, schemas) {
@@ -381,14 +446,24 @@ export function validatePackage(tree, spec, schemas) {
       '格式版本 ' + metadata.formatVersion + ' 与当前支持的 ' + spec.format_version + ' 主版本不同'))
   }
 
+  const effectiveVersion = metadata.formatVersion
+  const allowsNewFeatures = atLeast(effectiveVersion, FEATURE_VERSION)
+  const featureGateIssue = (at, what) => issue('PACKAGE_FORMAT_FEATURE', at,
+    what + ' 是 ' + FEATURE_VERSION + ' 新增的特性;按格式版本 ' + effectiveVersion
+    + ' 判定时不允许使用,应改按 ' + FEATURE_VERSION + ' 或更高版本判定')
+
   const declared = new Set(metadata.types)
+
+  if (!allowsNewFeatures && declared.has('examples')) {
+    issues.push(featureGateIssue(METADATA_FILE + '/types', '对比示例类型(examples)'))
+  }
 
   tree.rootEntries.forEach((kind, name) => {
     if (name === METADATA_FILE) return
     if (kind === 'file' && ALLOWED_ROOT_FILES.has(name)) return
     if (kind === 'dir' && CONTENT_TYPE_SET.has(name)) return
     issues.push(issue('PACKAGE_ROOT_ENTRY', name,
-      '包根目录不允许出现该' + (kind === 'dir' ? '目录' : '文件') + ';只允许 ' + METADATA_FILE + '、四类内容目录与可选的 README.md'))
+      '包根目录不允许出现该' + (kind === 'dir' ? '目录' : '文件') + ';只允许 ' + METADATA_FILE + '、五类内容目录与可选的 README.md'))
   })
 
   CONTENT_TYPES.forEach((type) => {
@@ -436,6 +511,9 @@ export function validatePackage(tree, spec, schemas) {
         return
       }
       validateSchema(schemas[type], doc, relPath, schemas[type], 'PACKAGE_CONTENT_SCHEMA', issues, 0)
+      if (type === 'labels' && isObject(doc)) {
+        checkLabelExtras(doc, relPath, allowsNewFeatures, effectiveVersion, issues)
+      }
       if (isObject(doc) && typeof doc.id === 'string') {
         if (ids.has(doc.id)) {
           issues.push(issue('PACKAGE_CONTENT_DUPLICATE_ID', relPath, '内容标识 ' + doc.id + ' 与 ' + ids.get(doc.id) + ' 重复'))
@@ -448,6 +526,9 @@ export function validatePackage(tree, spec, schemas) {
       doc.rules.forEach((rule, index) => {
         const at = relPath + '/rules/' + String(index)
         if (!isObject(rule)) return
+        if (!allowsNewFeatures && rule.dimension !== undefined) {
+          issues.push(featureGateIssue(at + '/dimension', '规则维度字段(dimension)'))
+        }
         if (isObject(rule.strategy) && Object.keys(rule.strategy).length === 0) {
           issues.push(issue('PACKAGE_RULE_STRATEGY_EMPTY', at + '/strategy', '策略对象至少给出一个字段'))
         }
@@ -602,6 +683,133 @@ export const selfTestCases = [
       'asset.json': metaText({ types: ['labels', 'strategies'] }),
       labels: { 'a.json': labelText() },
       strategies: { 'a.json': strategyText({ rules: [{ label: 'daily-chat', strategy: { temperature: 3 } }] }) },
+    },
+    expect: ['PACKAGE_CONTENT_SCHEMA'],
+  },
+  {
+    name: '1.1.0 五类内容齐全的包通过',
+    tree: {
+      'asset.json': metaText({ formatVersion: '1.1.0', types: ['persona', 'labels', 'strategies', 'injection', 'examples'] }),
+      persona: { 'a.json': personaText() },
+      labels: { 'a.json': labelText() },
+      strategies: { 'a.json': strategyText() },
+      injection: { 'a.json': JSON.stringify({ id: 'brief', name: '简洁', text: '保持简洁。' }) },
+      examples: {
+        'a.json': JSON.stringify({
+          id: 'contrast',
+          name: '对比',
+          cases: [{ scene: '寒暄', negative: '你好!很高兴见到你!今天过得怎么样?', positive: '你好,在的。' }],
+        }),
+      },
+    },
+    expect: [],
+  },
+  {
+    name: '1.0.0 包不带新特性在 1.1.0 校验器下仍通过',
+    tree: { 'asset.json': metaText(), persona: { 'a.json': personaText() } },
+    expect: [],
+  },
+  {
+    name: '1.0.0 包声明对比示例被拒绝',
+    tree: {
+      'asset.json': metaText({ types: ['examples'] }),
+      examples: { 'a.json': JSON.stringify({ id: 'contrast', name: '对比', cases: [{ negative: '长回答', positive: '短回答' }] }) },
+    },
+    expect: ['PACKAGE_FORMAT_FEATURE'],
+  },
+  {
+    name: '1.0.0 包 labels 用排除词被拒绝',
+    tree: {
+      'asset.json': metaText({ types: ['labels'] }),
+      labels: { 'a.json': labelText({ keywords: ['代码'], exclude_keywords: ['安装依赖'] }) },
+    },
+    expect: ['PACKAGE_FORMAT_FEATURE'],
+  },
+  {
+    name: '1.0.0 包规则用 dimension 被拒绝',
+    tree: {
+      'asset.json': metaText({ types: ['strategies'] }),
+      strategies: { 'a.json': strategyText({ rules: [{ label: 'daily-chat', dimension: 'tone', strategy: { temperature: 0.7 } }] }) },
+    },
+    expect: ['PACKAGE_FORMAT_FEATURE'],
+  },
+  {
+    name: '1.1.0 排除词与锚定模式通过',
+    tree: {
+      'asset.json': metaText({ formatVersion: '1.1.0', types: ['labels'] }),
+      labels: {
+        'a.json': labelText({
+          id: 'code-help',
+          keywords: ['代码', '依赖'],
+          exclude_keywords: ['安装依赖', '卸载依赖'],
+          patterns: ['^帮我写.*代码$'],
+        }),
+      },
+    },
+    expect: [],
+  },
+  {
+    name: '1.1.0 规则 dimension 四维通过',
+    tree: {
+      'asset.json': metaText({ formatVersion: '1.1.0', types: ['strategies'] }),
+      strategies: {
+        'a.json': strategyText({
+          rules: [
+            { label: 'daily-chat', dimension: 'tone', strategy: { injection: '语气克制。' } },
+            { label: 'daily-chat', dimension: 'length', strategy: { injection: '回答尽量短。' } },
+            { label: 'daily-chat', dimension: 'structure', strategy: { injection: '先结论后理由。' } },
+            { label: 'daily-chat', dimension: 'language', strategy: { injection: '术语用中文。' } },
+          ],
+        }),
+      },
+    },
+    expect: [],
+  },
+  {
+    name: '排除词与关键词重复被拒绝',
+    tree: {
+      'asset.json': metaText({ formatVersion: '1.1.0', types: ['labels'] }),
+      labels: { 'a.json': labelText({ keywords: ['闲聊'], exclude_keywords: ['闲聊'] }) },
+    },
+    expect: ['PACKAGE_LABELS_KEYWORD_EXCLUDED'],
+  },
+  {
+    name: '未锚定的模式被拒绝',
+    tree: {
+      'asset.json': metaText({ formatVersion: '1.1.0', types: ['labels'] }),
+      labels: { 'a.json': labelText({ keywords: ['代码'], patterns: ['包含报错'] }) },
+    },
+    expect: ['PACKAGE_LABELS_PATTERN_INVALID'],
+  },
+  {
+    name: '带内联 flags 的模式被拒绝',
+    tree: {
+      'asset.json': metaText({ formatVersion: '1.1.0', types: ['labels'] }),
+      labels: { 'a.json': labelText({ keywords: ['代码'], patterns: ['^(?i)abc$'] }) },
+    },
+    expect: ['PACKAGE_LABELS_PATTERN_FLAGS'],
+  },
+  {
+    name: '无法编译的模式被拒绝',
+    tree: {
+      'asset.json': metaText({ formatVersion: '1.1.0', types: ['labels'] }),
+      labels: { 'a.json': labelText({ keywords: ['代码'], patterns: ['^([a-$'] }) },
+    },
+    expect: ['PACKAGE_LABELS_PATTERN_INVALID'],
+  },
+  {
+    name: 'dimension 非法取值被拒绝',
+    tree: {
+      'asset.json': metaText({ formatVersion: '1.1.0', types: ['strategies'] }),
+      strategies: { 'a.json': strategyText({ rules: [{ label: 'daily-chat', dimension: 'style', strategy: { temperature: 0.7 } }] }) },
+    },
+    expect: ['PACKAGE_CONTENT_SCHEMA'],
+  },
+  {
+    name: '对比示例条目为空被拒绝',
+    tree: {
+      'asset.json': metaText({ formatVersion: '1.1.0', types: ['examples'] }),
+      examples: { 'a.json': JSON.stringify({ id: 'contrast', name: '对比', cases: [] }) },
     },
     expect: ['PACKAGE_CONTENT_SCHEMA'],
   },

@@ -1,6 +1,6 @@
 # Pages 环境文件结构与分支结构
 
-> 面向本仓库的维护者与接手者。本文回答两件事: 部署出去的 Pages 站点根里到底有什么、每个文件由谁生成;本仓库的分支布局是什么、与组织级分支规范的关系。构建与校验的实现见 [构建脚本](../../scripts/build-collection.mjs) 与 [包层清单](../../scripts/lib/manifest.mjs),信任边界与签名语义见 [收录模式与信任锚](collection-and-trust.md),操作步骤见根目录 [README](../../README.md)。
+> 面向本仓库的维护者与接手者。本文回答两件事: 部署出去的 Pages 站点根里到底有什么、每个文件由谁生成;本仓库的分支布局是什么、与组织级分支规范的关系。构建与校验的实现见 [构建脚本](../../scripts/build-collection.mjs) 与 [包层清单](../../scripts/lib/manifest.mjs),整站签名与发布流程见 [Pages 整站签名与发布](pages-publishing.md),信任边界与签名语义见 [收录模式与信任锚](collection-and-trust.md),操作步骤见根目录 [README](../../README.md)。
 
 ## 一、判定口径
 
@@ -10,9 +10,9 @@
 |:---:|:---:|:---:|
 | 构建产物 | scripts/build-collection.mjs 校验合集后复制与写出 | 根索引三件、assets/ 与 certs/ 整树、build-info.json |
 | 包层清单 | 同一脚本在复制后的 dist/ 上按实际字节生成 | 每个包目录一份 manifest.json(未签名) |
-| 签名产物 | 发布流程用合集 EEC 私钥对 dist/ 做整站签名 | 逐文件 <文件>.sig、web_files.json 与其签名、eec.pem、manifest.json.sig |
+| 签名产物 | 签名脚本 scripts/sign-site.mjs 在 CI 中使用 secret 注入的合集 EEC 私钥对 dist/ 做整站签名 | 逐文件 <文件>.sig、web_files.json 与其签名、eec.pem、manifest.json.sig |
 
-整站签名不在本仓库实现,发布流程也不在本仓库的工作流里;签名产物的形状依据是 [收录模式与信任锚](collection-and-trust.md) 第五节与 [构建脚本](../../scripts/build-collection.mjs) 顶部注释的组织口径,不是本仓库任何脚本的行为,见第五节的现状说明。
+整站签名由本仓库 [sign-site.mjs](../../scripts/sign-site.mjs) 完成,验签由 [verify-site.mjs](../../scripts/verify-site.mjs) 完成,发布由 [工作流](../../.github/workflows/verify-and-build.yml) 在签名与复核通过后上传 Pages artifact 并部署;签名产物的形状与失败语义见 [收录模式与信任锚](collection-and-trust.md) 第五节与 [Pages 整站签名与发布](pages-publishing.md)。
 
 被签名与被校验的文件按两条互不重叠的规则确定:
 
@@ -25,7 +25,7 @@
 
 ## 二、Pages 环境文件结构
 
-部署后的站点树如下。节点注释标注来源: 构建指 scripts/build-collection.mjs,清单指构建生成的包层清单,签名指发布流程的整站签名(未在本仓库实现)。
+部署后的站点树如下。节点注释标注来源: 构建指 scripts/build-collection.mjs,清单指构建生成的包层清单,签名指 scripts/sign-site.mjs 的整站签名(私钥由 CI secret 提供)。
 
 ```text
 dsc-humanize-inner-asset/                     Pages 站点根,即构建产物 dist/ 整体
@@ -50,7 +50,7 @@ dsc-humanize-inner-asset/                     Pages 站点根,即构建产物 di
 │           │   ├── asset.json
 │           │   ├── README.md                 构建产物: 包说明,不在签名覆盖面
 │           │   └── persona/ labels/ strategies/ injection/  各类型内容目录
-│           └── 0.1.1/                        构建产物: 同上
+│           └── 0.1.2/                        构建产物: 同上
 └── certs/                                    构建产物: 源码树 certs/ 整树复制,公开证书材料
     ├── dsc-humanize/                         根证书与其公钥,信任锚
     └── dsc-humanize-inner-asset/             合集 EEC 证书与其公钥
@@ -81,12 +81,15 @@ dsc-humanize-inner-asset/                     Pages 站点根,即构建产物 di
 - 本仓库不使用 dist-history、certs、trusted-manifest、ci-memory 中的任何一个名字: 证书公开材料放在 main 的 certs/,构建产物不进版本库,包层清单随构建按实际字节重新生成,没有需要跨构建沿用的账本。
 - dist/ 与 temp/ 在 .gitignore 中忽略,不进入任何分支。
 
-## 五、现状与文档口径的差异
+## 五、发布接入与验证边界
 
-发布流程(整站签名与部署)没有在本仓库实现: 现有工作流 [.github/workflows/verify-and-build.yml](../../.github/workflows/verify-and-build.yml) 只做三件事——校验合集、生成未签名 dist/、复核包层清单齐全,最后把未签名产物作为 artifact 上传(第 98-102 行),没有签名步骤,也没有 deploy-pages 调用。因此:
+整站签名与 Pages 发布已由本仓库接入:
 
-- 本文第二节的站点树中,「签名产物」一层的形状是组织口径的约定形态,当前没有任何流水线把它变成现实;本仓库的 Pages 站点是否已按该形态发布,取决于仓库外的发布安排。
-- [README](../../README.md) 与 [收录模式与信任锚](collection-and-trust.md) 描述的「CI 用合集 EEC 私钥对 dist/ 做整站签名并发布」与工作流实际能力不符,属于待补的发布流程,本文只记录差异,不改动脚本与工作流。
+- [.github/workflows/verify-and-build.yml](../../.github/workflows/verify-and-build.yml) 依次做校验、构建、未签名检查、上传未签名 artifact、整站签名、签名后复核与 Pages artifact 上传,并由 deploy 作业部署;签名脚本与验签脚本见 [Pages 整站签名与发布](pages-publishing.md)。
+- 所需的唯一 secret 是 `DSC_HUMANIZE_INNER_ASSET_EEC_SECRET`(合集 EEC 私钥 PEM 文本);公开证书与根证书来自仓库 `certs/`。发布方还需要把 Pages 发布源设为 GitHub Actions;缺 secret 时签名步骤失败,不会部署未签名产物。
+- 本地代码具备:合集校验、`dist/` 构建、未签名检查(`--unsigned`)、证书与待签名文件预演(`--dry-run`)、整站签名脚本(需要调用方提供私钥)与整站验签脚本。真实的私钥签名、CI secret 注入、Pages 部署与 `dsc-humanize` 消费方取件仍需发布方在配置 secret 与 Pages 后运行工作流确认;本地脚本检查不等于部署结果。
+
+本文第二节站点树的「签名产物」由该流程生成,具体产物形状与失败语义以 [Pages 整站签名与发布](pages-publishing.md) 为准。
 
 ## 六、相关文件
 
@@ -97,4 +100,7 @@ dsc-humanize-inner-asset/                     Pages 站点根,即构建产物 di
 | [文档索引](../README.md) | 全部文档的入口、冲突优先级与维护约定 |
 | [构建脚本](../../scripts/build-collection.mjs) | 生成 dist/ 与包层清单的实现入口 |
 | [包层清单](../../scripts/lib/manifest.mjs) | 清单位置、覆盖范围与签名的实现入口 |
-| [校验工作流](../../.github/workflows/verify-and-build.yml) | 当前 CI 实际做的事: 校验、构建、上传未签名产物 |
+| [签名脚本](../../scripts/sign-site.mjs) | 生成整站签名、`web_files.json` 与 `eec.pem` 的实现入口 |
+| [验签脚本](../../scripts/verify-site.mjs) | 校验整站签名、清单覆盖面与证书链的实现入口 |
+| [整站签名与发布](pages-publishing.md) | 签名/验签命令、所需 secrets、发布方动作与失败语义 |
+| [校验与发布工作流](../../.github/workflows/verify-and-build.yml) | CI 实际做的事: 校验、构建、未签名检查、签名、签名后复核、上传 Pages artifact 并部署 |

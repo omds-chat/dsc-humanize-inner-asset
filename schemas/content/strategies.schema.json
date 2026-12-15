@@ -7,7 +7,7 @@
   "properties": {
     "id": {
       "$ref": "#/$defs/contentId",
-      "description": "策略表标识,包内唯一"
+      "description": "策略表标识,同类型内唯一"
     },
     "version": {
       "$ref": "#/$defs/semver",
@@ -103,6 +103,16 @@
           "minimum": 0,
           "maximum": 1,
           "description": "该规则生效的置信度下限,缺省 0"
+        },
+        "dimension": {
+          "type": "string",
+          "enum": [
+            "tone",
+            "length",
+            "structure",
+            "language"
+          ],
+          "description": "该规则 injection 的作用维度:语气、长度、结构、语言;缺省 tone,同维度按优先级覆盖,跨维度拼接。1.1.0 新增"
         },
         "strategy": {
           "$ref": "#/$defs/strategy",

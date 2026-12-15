@@ -7,7 +7,7 @@
   "properties": {
     "id": {
       "$ref": "#/$defs/contentId",
-      "description": "片段标识,包内唯一"
+      "description": "片段标识,同类型内唯一"
     },
     "name": {
       "$ref": "#/$defs/text",

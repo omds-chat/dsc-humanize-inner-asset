@@ -1,15 +1,19 @@
-name: verify-and-build
+name: verify-build-publish
 
-# 本流程只做三件事: 校验合集, 生成未签名的 dist/, 复核 dist/ 里的包层清单。
+# 本流程做五件事: 校验合集, 生成未签名的 dist/, 复核 dist/ 里的包层清单,
+# 用合集 EEC 私钥做整站签名并复核签名, 最后把签名后的 dist/ 发布到 GitHub Pages。
 #
-# 包层清单 manifest.json 由构建写进每个包目录; 它是普通 .json, 因此发布流程的整站签名
+# 整站签名由本仓库 scripts/sign-site.mjs 实现, 只用仓库 certs/ 里已有的合集 EEC 证书
+# 与 CI secret 中的 EEC 私钥; 不生成、不签发、不替换任何证书。所需的 secret 只有
+# DSC_HUMANIZE_INNER_ASSET_EEC_SECRET(合集 EEC 私钥 PEM 文本); 证书与根证书在仓库 certs/ 里。
+#
+# 缺 secret 时签名步骤以非零状态退出, 不会发布未签名产物。构建阶段仍会生成并上传
+# 未签名 artifact, 便于本地与 CI 排查, 但它不是发布内容。
+#
+# 包层清单 manifest.json 由构建写进每个包目录; 它是普通 .json, 因此整站签名
 # 会在 dist/ 上一并生成 manifest.json.sig, 与逐文件 .sig、web_files.json、eec.pem 同一轮产出。
 #
-# 整站签名不在本流程内: 资产包是纯数据, 合集页面的签名由发布流程用合集 EEC 私钥
-# 在 dist/ 上生成逐文件 .sig、web_files.json 与其签名, 并把证书复制为 eec.pem。
-# 本仓库不实现签名脚本, 也不持有任何私钥; 私钥只出现在发布流程的 secrets 里。
-#
-# 流程不联网取规范, 也不安装依赖: 校验脚本只用 Node 内置模块,
+# 流程不联网取规范, 也不安装依赖: 校验、构建与签名脚本只用 Node 内置模块与系统 openssl,
 # 规范与 Schema 以只读副本形式存放在 specs/ 与 schemas/。
 
 on:
@@ -35,6 +39,8 @@ concurrency:
 
 permissions:
   contents: read
+  pages: write
+  id-token: write
 
 jobs:
   verify:
@@ -75,7 +81,7 @@ jobs:
           if-no-files-found: ignore
 
   build:
-    name: Build unsigned distribution
+    name: Build, sign, and verify distribution
     needs: verify
     runs-on: ubuntu-latest
     timeout-minutes: 10
@@ -100,8 +106,47 @@ jobs:
       - name: Verify package manifests in dist
         run: node scripts/verify-collection.mjs --dir dist --spec-dir . --require-manifests
 
+      # 签名前的未签名路径检查: 要求 dist/ 里还没有任何 .sig、web_files.json 与 eec.pem,
+      # 避免上一轮产物或手放文件混入; 这一步不需要任何私钥。
+      - name: Verify unsigned distribution
+        run: node scripts/verify-site.mjs --dir dist --unsigned
+
       - name: Upload unsigned distribution
         uses: actions/upload-artifact@v4
         with:
           name: dist-unsigned
           path: dist
+
+      # 整站签名: 私钥只从 secret 注入, 缺 secret 时 --require-key 使本步骤失败,
+      # 不会把未签名产物继续发布。证书使用仓库 certs/ 下的公开合集 EEC 证书。
+      - name: Sign distribution
+        env:
+          DSC_HUMANIZE_INNER_ASSET_EEC_SECRET: ${{ secrets.DSC_HUMANIZE_INNER_ASSET_EEC_SECRET }}
+        run: node scripts/sign-site.mjs --dir dist --eec certs/dsc-humanize-inner-asset/dsc-humanize-inner-asset-eec.crt --require-key
+
+      # 签名后复核: 包层清单必须带签名, 整站签名与证书链必须通过。
+      - name: Verify signed distribution
+        run: |
+          node scripts/verify-collection.mjs --dir dist --spec-dir . --require-manifests --require-manifest-signatures
+          node scripts/verify-site.mjs --dir dist --eec dist/eec.pem --root-ca certs/dsc-humanize/dsc-humanize-root-ca.crt
+
+      - name: Configure Pages
+        uses: actions/configure-pages@45bfe0192ca1faeb007ade9deae92b16b8254a0d # v6.0.0
+
+      - name: Upload Pages artifact
+        uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5.0.0
+        with:
+          path: dist
+
+  deploy:
+    name: Deploy Pages
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: Deploy to GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1

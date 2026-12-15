@@ -16,7 +16,7 @@
   - 包目录:每个目录名就是一个包标识。
 - 目录内出现其他文件按结构错误处理,因为作者目录只承载清单与包本体。
 
-本合集的作者是 omds-chat 组织自身,作者目录为 `omds-chat`。该目录已建好,`asset_manifest.json` 暂为空数组:第一个包落地时,同一次提交内补上包目录、清单与索引。
+本合集的作者是 omds-chat 组织自身,作者目录为 `omds-chat`。当前已收录包 `dsc-humanize-assistant`:`assets/omds-chat/asset_manifest.json` 已登记该标识,根目录 `assets.json` 有对应索引条目,作者目录下已有该包的包目录与版本目录;新增或变更内容时,同一次提交内补上包目录、清单与索引。
 
 ## 包目录
 
@@ -40,7 +40,7 @@
 
 `assets/<author>/<id>/<x.y.z>/`
 
-版本目录就是一个完整的资产包,内容与格式由 [dsc-humanize-asset-template](https://github.com/omds-chat/dsc-humanize-asset-template) 的规范定义。本仓库的 `schemas/` 与 `specs/` 是该规范 1.0.0 的只读副本,校验脚本按它判定。
+版本目录就是一个完整的资产包,内容与格式由 [dsc-humanize-asset-template](https://github.com/omds-chat/dsc-humanize-asset-template) 的规范定义。本仓库的 `schemas/` 与 `specs/` 是该规范 1.1.0 的只读副本,校验脚本按它判定。
 
 | 文件或目录 | 必需 | 说明 |
 |:---:|:---:|:---:|
@@ -49,6 +49,7 @@
 | `labels/` | 按声明 | 分类标签集,一个文件一项内容 |
 | `strategies/` | 按声明 | 策略规则,一个文件一项内容 |
 | `injection/` | 按声明 | 注入文本,一个文件一项内容 |
+| `examples/` | 按声明 | 对比示例,一个文件一项内容(格式 1.1.0 新增,1.0.0 包不得使用) |
 | `README.md` | 否 | 面向人的说明,不属于内容 |
 
 包的条目是封闭的:版本目录里只允许 `asset.json`、已声明的类型目录与可选的 `README.md`。不放签名材料,不放暂存与缓存,也不放用户当前使用状态。
@@ -57,7 +58,7 @@
 
 `assets/<author>/<id>/manifest.json` 是包层清单,由 `scripts/build-collection.mjs` 在构建时生成到 `dist/`,源码树里不放:
 
-- 覆盖包目录内除 `manifest.json` 与 `manifest.json.sig` 之外的全部文件,即 `versions.json` 与各版本目录下的包内文件;条目登记相对包目录的 `path`(如 `0.1.1/asset.json`)、`sha512` 与 `bytes`。
+- 覆盖包目录内除 `manifest.json` 与 `manifest.json.sig` 之外的全部文件,即 `versions.json` 与各版本目录下的包内文件;条目登记相对包目录的 `path`(如 `0.1.2/asset.json`)、`sha512` 与 `bytes`。
 - 不进版本目录:版本目录是一个完整资产包,条目封闭,放清单会触发包根条目校验,也让包内字节随分发方式变化。
 - 消费方安装时按清单逐文件取件并比对 SHA-512,缺清单会以 `manifest-missing` 整包拒绝;签名 `manifest.json.sig` 由发布流程的整站签名产出,与其它 `.json` 同一条 `openssl cms` 命令。
 - 清单内容变化时构建会删掉不再匹配的旧签名,不让失效签名留在产物里。
@@ -68,20 +69,20 @@
 
 | 字段 | 取值 | 说明 |
 |:---:|:---:|:---:|
-| `formatVersion` | 三段数字 | 格式版本,当前 1.0.0;主版本必须与 `specs/spec-version.json` 一致 |
+| `formatVersion` | 三段数字 | 格式版本,当前 1.1.0;主版本必须与 `specs/spec-version.json` 一致;1.0.0 包仍合法 |
 | `id` | 包标识 | 必须与包目录名、`assets.json` 的 `id` 一致 |
 | `name` | 非空文本 | 展示名 |
 | `version` | 三段数字 | 必须与版本目录名一致 |
 | `description` | 非空文本 | 一句话说明 |
 | `author` | 非空文本 | 必须与作者目录名一致 |
 | `license` | 非空文本,可选 | 建议写 SPDX 标识 |
-| `types` | 至少一类 | 取值为 persona、labels、strategies、injection,且与目录内容双向一致 |
+| `types` | 至少一类 | 取值为 persona、labels、strategies、injection、examples,且与目录内容双向一致;1.0.0 包不得声明 examples |
 
 字段是封闭的:出现本节之外的字段按格式错误整包拒绝。包内不声明默认人设、默认标签集或默认策略,默认属于用户侧选择。
 
 ## 内容项
 
-每个类型目录下平铺 `.json` 文件,一个文件一项内容,文件名不承载语义。四类内容的字段、取值与判定口径见 [规范第七节](https://github.com/omds-chat/dsc-humanize-asset-template/blob/main/specs/asset-package-spec.md),本仓库只重复固定目录与索引相关的部分。
+每个类型目录下平铺 `.json` 文件,一个文件一项内容,文件名不承载语义。五类内容的字段、取值与判定口径见 [规范第七节](https://github.com/omds-chat/dsc-humanize-asset-template/blob/main/specs/asset-package-spec.md),本仓库只重复固定目录与索引相关的部分。
 
 ## 同一 id 的多个版本
 
@@ -110,4 +111,4 @@ assets/
           brief.json
 ```
 
-上面的目录只说明形状,不是已收录的包;当前 `assets.json` 为空。
+上面的目录只说明形状,不是已收录的包;当前已收录包是 `dsc-humanize-assistant`,索引见根目录 `assets.json`,版本列表见该包目录的 `versions.json`。

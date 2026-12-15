@@ -2,7 +2,7 @@
   "name": "dsc-humanize-inner-asset",
   "indexVersion": "1.0.0",
   "assetFormat": {
-    "specVersion": "1.0.0",
-    "formatVersion": "1.0.0"
+    "specVersion": "1.1.0",
+    "formatVersion": "1.1.0"
   }
 }

@@ -10,7 +10,7 @@ This repository is one source in the dsc-humanize asset ecosystem, not part of t
 
 - It collects asset packages maintained in-house by the organization; third-party submissions belong to [awesome-dsc-humanize-asset](https://github.com/omds-chat/awesome-dsc-humanize-asset).
 - An asset package is pure data: no code, never loaded by the host, and never code-signed.
-- The distributed content is the collection itself: there is no separate index service, and the build output `dist/` is deployed to GitHub Pages directly.
+- The distributed content is the collection itself: there is no separate index service, and the build output `dist/` is the site content. Whole-site signing is implemented by [sign-site.mjs](scripts/sign-site.mjs) in this repository, and deployment runs in the workflow after signing and verification succeed; required secrets and publisher actions are described in [Pages site signing and publishing](docs/design/pages-publishing.md).
 - Inclusion is not endorsement. This repository only guarantees that the distributed content matches its signature; it does not review package content.
 
 ## Position in the asset ecosystem
@@ -50,7 +50,7 @@ Root CA (O=omds-chat, CN=dsc-humanize ROOT CA; self-signed, CA:TRUE, pathlen:0)
       ▼
 Collection EEC (O=omds-chat, CN=dsc-humanize-inner-asset; CA:FALSE, digital signature only)
   certs/dsc-humanize-inner-asset/dsc-humanize-inner-asset-eec.crt
-      │  CI signs dist/ with its private key
+      │  CI signs dist/ with the collection EEC key injected from a secret
       ▼
 dist/<file>.sig, dist/web_files.json, dist/eec.pem
 ```
@@ -62,7 +62,7 @@ dist/<file>.sig, dist/web_files.json, dist/eec.pem
 | Anchor in the repository | The anchor is `certs/dsc-humanize/dsc-humanize-root-ca.crt`; roots are never fetched from pages or indexes |
 | Trust the chain, not the name | Subject names are for display; the decision comes from the chain and signatures |
 | No certificates produced here | Nothing is generated, issued, renewed or replaced; issuance happens offline |
-| No signing here | No signature code and no private key use; the site signature is produced by CI with the collection EEC key |
+| No private key here | The repository holds no private key and puts none in ordinary variables; the site signature is produced in CI by [sign-site.mjs](scripts/sign-site.mjs) with the collection EEC key injected from a secret |
 | No external tooling | Certificates are parsed, chained and paired with Node's built-in `crypto.X509Certificate`, with no network access |
 
 The chain shape, anchor location and failure semantics are described in [collection and trust anchor](docs/design/collection-and-trust.md).
@@ -123,7 +123,7 @@ Packages that need scripts, external services or cannot pass the specification a
 
 ```text
 dsc-humanize-inner-asset/
-├── .github/workflows/verify-and-build.yml  verification and build
+├── .github/workflows/verify-and-build.yml  verification, build, signing and Pages publishing
 ├── .env.example                            local development links
 ├── .gitattributes                          LF line endings
 ├── .gitignore
@@ -150,18 +150,24 @@ dsc-humanize-inner-asset/
 │               ├── strategies/
 │               └── injection/
 ├── docs/
-│   ├── index.md
-│   └── design/collection-and-trust.md
+│   ├── README.md                           documentation index
+│   └── design/
+│       ├── collection-and-trust.md         collection model and trust anchor
+│       ├── pages-artifacts.md              Pages file and branch structure
+│       └── pages-publishing.md             Pages site signing and publishing
 ├── schemas/                                read-only copies of the format schemas
 ├── specs/                                  specification version and update rules
 └── scripts/
     ├── lib/asset-package.mjs               package rules
     ├── lib/collection-verify.mjs           collection rules
+    ├── lib/site-signing.mjs                site signing helper
     ├── verify-collection.mjs               read-only verification
-    └── build-collection.mjs                produces dist/
+    ├── build-collection.mjs                produces dist/
+    ├── sign-site.mjs                       site signing
+    └── verify-site.mjs                     site signature verification
 ```
 
-The build output `dist/` copies `meta.json`, `assets.json`, `tags.json` and the whole `assets/` and `certs/` trees, writes one package-level manifest `manifest.json` per package directory, then writes `build-info.json`; the site-signing step adds `eec.pem`, per-file `.sig`, `web_files.json` and its signature.
+The build output `dist/` copies `meta.json`, `assets.json`, `tags.json` and the whole `assets/` and `certs/` trees, writes one package-level manifest `manifest.json` per package directory, then writes `build-info.json`; once the CI secret provides the collection EEC private key, [sign-site.mjs](scripts/sign-site.mjs) adds `eec.pem`, per-file `.sig`, `web_files.json` and its signature, and [verify-site.mjs](scripts/verify-site.mjs) verifies those signatures.
 
 ### Package manifest
 
@@ -174,7 +180,7 @@ To install a package, the consumer (the dsc-humanize asset market) first fetches
 | Entries | `path` relative to the package directory, such as `0.1.0/asset.json`; `sha512` as 128 lowercase hex digits; `bytes` as the file size |
 | Schema version | Top-level `schemaVersion` is `1`; the consumer uses it to decide the manifest shape |
 | Generation | `scripts/build-collection.mjs` hashes the actual bytes in `dist/`; the source tree carries no manifest and version directories stay closed |
-| Signature | The site-signing step signs every `.json` under `dist/` with the collection EEC private key, so the signature of `manifest.json` is `manifest.json.sig` (CMS DER, `-binary -md sha512 -nocerts -noattr`) |
+| Signature | In CI, [sign-site.mjs](scripts/sign-site.mjs) signs every `.json` under `dist/` with the collection EEC key injected from a secret, so the signature of `manifest.json` is `manifest.json.sig` (CMS DER, `-binary -md sha512 -nocerts -noattr`) |
 
 The manifest stops at the package layer. The organization's three-layer manifest model also has a release-root layer (L1) and an author layer (L2); this collection publishes neither, because the integrity of pages and indexes is covered by the site signature, and the manifest only answers "is every file of this package the one that was released".
 
@@ -207,7 +213,7 @@ Tags must come from `tags.json`; undeclared tags are rejected by validation.
 | `TAGS_DUPLICATE` | Warning | Duplicate tags in the vocabulary | Deduplicate; does not block |
 | `TAG_NOT_DECLARED` | Error | An entry uses an undeclared tag | Change the tag or extend the vocabulary first |
 | `ASSETS_INDEX_INVALID` | Error | Missing, invalid or extra fields in an entry | Fix `assets.json` |
-| `ASSET_TYPES_INVALID` | Error | `types` empty, duplicated or outside the four types | Use persona, labels, strategies, injection only |
+| `ASSET_TYPES_INVALID` | Error | `types` empty, duplicated or outside the five types | Use persona, labels, strategies, injection, examples only |
 | `ASSET_TYPES_MISMATCH` | Error | Entry `types` differ from the latest package | Align index or package |
 | `VERSIONS_INVALID` | Error | Malformed `versions.json` or version numbers | Descending, unique, containing `latest` |
 | `VERSION_DIR_MISSING` | Error | A listed version has no directory | Add the directory or drop the version |
@@ -227,7 +233,7 @@ Codes and levels come from the validation scripts; the table lists the main ones
 2. Register the version in that package's `versions.json`, highest first, with `latest` pointing at the current version.
 3. Add an entry to `assets.json` with `id`, `author`, `tag` and `types`, and register the package id in `assets/<author>/asset_manifest.json`.
 4. Run `node scripts/verify-collection.mjs --dir .`; then `node scripts/build-collection.mjs --dir . --out dist`, which writes the package manifest `manifest.json` for every package directory.
-5. CI signs `dist/` with the collection EEC private key and publishes it. The signing step lives outside this repository; this repository only prepares an unsigned `dist/`, and `manifest.json` is signed there like every other `.json`, producing `manifest.json.sig`.
+5. With the secret and Pages configured, the workflow runs: it checks the unsigned output, signs `dist/` with [sign-site.mjs](scripts/sign-site.mjs) using the collection EEC key injected from the secret, verifies it with [verify-site.mjs](scripts/verify-site.mjs) and the release-directory check, then uploads and deploys Pages; `manifest.json` is signed there like every other `.json`, producing `manifest.json.sig`.
 
 Any failed step aborts publication; no partial output is published.
 
@@ -240,14 +246,22 @@ node scripts/verify-collection.mjs --dir . --self-test # package rule self-test
 node scripts/build-collection.mjs --dir . --out dist   # build after verification, including manifests
 node scripts/verify-collection.mjs --dir dist --spec-dir . --require-manifests --require-manifest-signatures
                                                        # pre-release check of dist/: manifests and signatures must be in place
+node scripts/verify-site.mjs --dir dist --unsigned      # check unsigned output: no .sig, web_files.json or eec.pem
+node scripts/sign-site.mjs --dir dist --dry-run         # check certificate and sign target list; no key read, no writes
 ```
 
-- The scripts have no dependencies and use Node built-ins only; no install step. Manifest signatures are verified with the system `openssl`; without openssl the check only warns and inspects the signature shape.
-- Verification and build use no private keys; certificates are only parsed and chained, never generated or replaced.
+- The scripts have no dependencies and use Node built-ins plus the system `openssl`; no install step. In collection verification, manifest signatures fall back to a warning that only inspects the signature shape when openssl is unavailable; the site-signing and site-verification scripts require OpenSSL 3.0 or newer.
+- Verification and build use no private keys; the signing script uses a private key only when the caller provides it through an environment variable or argument; certificates are only parsed and chained, never generated or replaced.
+- `--unsigned` needs neither a private key nor OpenSSL; `--dry-run` reads only the public certificate and lists target files without reading a private key or writing files. Real local signing requires the publisher to provide the collection EEC private key through `DSC_HUMANIZE_INNER_ASSET_EEC_SECRET` or `--key` and run `node scripts/sign-site.mjs --dir dist --require-key`; verification is `node scripts/verify-site.mjs --dir dist --root-ca certs/dsc-humanize/dsc-humanize-root-ca.crt`. See [Pages site signing and publishing](docs/design/pages-publishing.md) for the full procedure.
 - A missing package manifest is only a warning by default (backward compatible), while an incomplete manifest or a hash mismatch is always an error; use `--require-manifests` and `--require-manifest-signatures` to turn the two absences into errors when checking a release directory.
 - `--spec-dir` lets verification read the specification area from the source tree, because `dist/` does not contain `specs/`.
 - An empty collection passes: with no packages there is nothing to validate, and the build still emits the index and public material.
 - `dist/` is a build artifact and is not committed.
+
+### Publishing and verification boundary
+
+- Locally, this repository provides collection verification, the `dist/` build, the unsigned artifact check, the site-signing script (which requires the publisher to supply the collection EEC private key), the site-signature verifier, and a workflow that uploads the Pages artifact and deploys only after signing and verification pass.
+- Real signing, CI secret injection, Pages deployment and retrieval by the `dsc-humanize` consumer must be verified by the publisher after configuring `DSC_HUMANIZE_INNER_ASSET_EEC_SECRET` and the GitHub Actions Pages source and running the workflow; local script checks are not equivalent to a completed real signature or a deployed site.
 
 ## Development links
 
@@ -270,6 +284,7 @@ Development of this collection depends on the dsce network, at minimum dsce itse
 - Asset packages are not code-signed. Once imported, users may edit and export them; nothing is locked.
 - The package manifest binds the released bytes: any content change goes into a new version directory and the build rewrites the manifest; when manifest content changes, the build deletes the no-longer-matching `manifest.json.sig` so a stale signature never ships.
 - Signatures cover file bytes: any change in line endings, indentation or whitespace breaks verification, so the repository uses LF.
+- Real publishing requires the publisher to configure `DSC_HUMANIZE_INNER_ASSET_EEC_SECRET` and the GitHub Actions Pages source; when the secret is missing the signing step fails and no unsigned output is deployed.
 
 ## License
 

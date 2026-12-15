@@ -7,7 +7,7 @@
   "properties": {
     "id": {
       "$ref": "#/$defs/contentId",
-      "description": "标签标识,包内唯一;分类器只输出标签集内的标识"
+      "description": "标签标识,同类型内唯一;分类器只输出标签集内的标识"
     },
     "description": {
       "$ref": "#/$defs/text",
@@ -20,6 +20,27 @@
       "description": "关键词,规则分类器按命中数量计分;缺省表示不参与规则分类",
       "items": {
         "$ref": "#/$defs/text"
+      }
+    },
+    "exclude_keywords": {
+      "type": "array",
+      "minItems": 1,
+      "uniqueItems": true,
+      "description": "排除词表,先于关键词判定:输入包含任一排除词时,该标签不参与计分;与 keywords 不得重复。1.1.0 新增",
+      "items": {
+        "$ref": "#/$defs/text"
+      }
+    },
+    "patterns": {
+      "type": "array",
+      "minItems": 1,
+      "uniqueItems": true,
+      "description": "锚定短语模式:整条输入与模式全匹配时计一次命中,与关键词同一计分口径。按组织惯例一律写成 ^...$ 且不带 flags。1.1.0 新增",
+      "items": {
+        "type": "string",
+        "minLength": 2,
+        "pattern": "^\\^[\\s\\S]*\\$$",
+        "description": "锚定短语模式:以 ^ 开头、以 $ 结尾,不带 flags"
       }
     },
     "weight": {

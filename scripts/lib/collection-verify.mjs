@@ -303,7 +303,7 @@ function inspectIndex({ root, report, tagSet }) {
       return
     }
     if (entry.types.some((type) => !CONTENT_TYPE_SET.has(type))) {
-      report.error('ASSET_TYPES_INVALID', label + ' 的 types 出现四类之外的标识;只能取 persona、labels、strategies、injection', 'assets.json')
+      report.error('ASSET_TYPES_INVALID', label + ' 的 types 出现五类之外的标识;只能取 persona、labels、strategies、injection、examples', 'assets.json')
       return
     }
     if (new Set(entry.types).size !== entry.types.length) {

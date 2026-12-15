@@ -18,6 +18,10 @@
     "verify:json": "node scripts/verify-collection.mjs --dir . --json",
     "build": "node scripts/build-collection.mjs --dir . --out dist",
     "verify:dist": "node scripts/verify-collection.mjs --dir dist --spec-dir . --require-manifests --require-manifest-signatures",
+    "verify:unsigned": "node scripts/verify-site.mjs --dir dist --unsigned",
+    "sign": "node scripts/sign-site.mjs --dir dist",
+    "sign:dry-run": "node scripts/sign-site.mjs --dir dist --dry-run",
+    "verify:site": "node scripts/verify-site.mjs --dir dist --root-ca certs/dsc-humanize/dsc-humanize-root-ca.crt",
     "self-test": "node scripts/verify-collection.mjs --dir . --self-test"
   },
   "keywords": [

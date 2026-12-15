@@ -10,7 +10,7 @@ dsc-humanize 的内置资产合集: 收录组织自研、可导入的人性化�
 
 - 收录对象是组织自研并维护的资产包,不面向第三方投稿;社区投稿由 [awesome-dsc-humanize-asset](https://github.com/omds-chat/awesome-dsc-humanize-asset) 收录。
 - 资产包是纯数据: 不含代码,不由宿主加载,也不做代码签名。
-- 分发内容就是合集本身: 没有独立的索引服务,构建产物 `dist/` 即站点内容;签名与部署属于发布流程,当前不在本仓库实现,现状见 [Pages 环境文件结构与分支结构](docs/design/pages-artifacts.md) 第五节。
+- 分发内容就是合集本身: 没有独立的索引服务,构建产物 `dist/` 即站点内容。整站签名由本仓库 [sign-site.mjs](scripts/sign-site.mjs) 在 CI 中使用 secret 注入的合集 EEC 私钥完成,部署由工作流在签名与复核通过后执行;所需 secret 与发布方动作见 [Pages 整站签名与发布](docs/design/pages-publishing.md)。
 - 收录不等于认证。本仓库只保证分发内容与签名一致,不审查包的内容质量。
 
 ## 在资产生态里的位置
@@ -50,7 +50,7 @@ dsc-humanize 的内置资产合集: 收录组织自研、可导入的人性化�
       ▼
 合集 EEC(O=omds-chat, CN=dsc-humanize-inner-asset;CA:FALSE,仅数字签名)
   certs/dsc-humanize-inner-asset/dsc-humanize-inner-asset-eec.crt
-      │  CI 用私钥对 dist/ 做整站签名
+│  CI 用 secret 注入的合集 EEC 私钥对 dist/ 做整站签名
       ▼
 dist/<文件>.sig、dist/web_files.json、dist/eec.pem
 ```
@@ -62,7 +62,7 @@ dist/<文件>.sig、dist/web_files.json、dist/eec.pem
 | 锚在仓库里 | 信任锚是 `certs/dsc-humanize/dsc-humanize-root-ca.crt`,不从页面或索引临时取根 |
 | 只认链与签名 | 证书主体名只用于展示,判断依据是链与签名 |
 | 仓库不产证书 | 不生成、不签发、不续签、不替换任何证书;换证属于离线签发环节 |
-| 仓库不签名 | 不实现任何签名,不使用私钥;整站签名由 CI 用合集 EEC 私钥完成 |
+| 仓库不持有私钥 | 仓库脚本不携带私钥,也不在仓库内保存私钥;整站签名由 [sign-site.mjs](scripts/sign-site.mjs) 在 CI 中使用 secret 注入的合集 EEC 私钥完成 |
 | 校验不用外部工具 | 只用 Node 内置 `crypto.X509Certificate` 解析证书、验链并核对公钥配对,不联网 |
 
 链的形状、锚点位置与失败语义见 [收录模式与信任锚](docs/design/collection-and-trust.md)。
@@ -123,7 +123,7 @@ dist/<文件>.sig、dist/web_files.json、dist/eec.pem
 
 ```text
 dsc-humanize-inner-asset/
-├── .github/workflows/verify-and-build.yml  校验与构建
+├── .github/workflows/verify-and-build.yml  校验、构建、签名与 Pages 发布
 ├── .env.example                            本地联调地址
 ├── .gitattributes                          统一 LF 换行
 ├── .gitignore
@@ -153,17 +153,21 @@ dsc-humanize-inner-asset/
 │   ├── README.md                             文档索引
 │   └── design/
 │       ├── collection-and-trust.md           收录模式与信任锚
-│       └── pages-artifacts.md               Pages 环境文件结构与分支结构
+│       ├── pages-artifacts.md               Pages 环境文件结构与分支结构
+│       └── pages-publishing.md              Pages 整站签名与发布
 ├── schemas/                                格式 Schema 的只读副本
 ├── specs/                                  规范版本与更新约定
 └── scripts/
     ├── lib/asset-package.mjs               资产包判定
     ├── lib/collection-verify.mjs           合集判定
+    ├── lib/site-signing.mjs                整站签名工具
     ├── verify-collection.mjs               只读校验
-    └── build-collection.mjs                生成 dist/
+    ├── build-collection.mjs                生成 dist/
+    ├── sign-site.mjs                       整站签名
+    └── verify-site.mjs                     整站签名校验
 ```
 
-构建产物 `dist/` 复制根目录的 `meta.json`、`assets.json`、`tags.json` 与 `assets/`、`certs/` 整树,为每个包目录写出一份包层清单 `manifest.json`,并写出 `build-info.json`;发布流程的整站签名再在 `dist/` 上追加 `eec.pem`、逐文件 `.sig`、`web_files.json` 与其签名。
+构建产物 `dist/` 复制根目录的 `meta.json`、`assets.json`、`tags.json` 与 `assets/`、`certs/` 整树,为每个包目录写出一份包层清单 `manifest.json`,并写出 `build-info.json`;在 CI 由 secret 提供合集 EEC 私钥后,[sign-site.mjs](scripts/sign-site.mjs) 再在 `dist/` 上追加 `eec.pem`、逐文件 `.sig`、`web_files.json` 与其签名,[verify-site.mjs](scripts/verify-site.mjs) 负责校验这些签名。
 
 部署后的站点根里每个文件由谁生成、是否进入签名覆盖面,与本仓库的分支情况,见 [Pages 环境文件结构与分支结构](docs/design/pages-artifacts.md)。
 
@@ -178,7 +182,7 @@ dsc-humanize-inner-asset/
 | 条目 | `path` 相对包目录,如 `0.1.0/asset.json`;`sha512` 为 128 位小写十六进制;`bytes` 为文件字节数 |
 | 结构版本 | 顶层 `schemaVersion` 当前为 `1`,消费方按它判定清单形状 |
 | 生成 | `scripts/build-collection.mjs` 按 `dist/` 里的实际字节计算;源码树不放清单,版本目录保持封闭 |
-| 签名 | 发布流程的整站签名用合集 EEC 私钥对 `dist/` 内 `.json` 一并签名,`manifest.json` 的签名就是 `manifest.json.sig`(CMS DER,`-binary -md sha512 -nocerts -noattr`) |
+| 签名 | CI 中 [sign-site.mjs](scripts/sign-site.mjs) 用 secret 注入的合集 EEC 私钥对 `dist/` 内 `.json` 一并签名,`manifest.json` 的签名就是 `manifest.json.sig`(CMS DER,`-binary -md sha512 -nocerts -noattr`) |
 
 清单只到包这一层。组织约定的三层清单模型里还有发布目录根(L1)与作者目录(L2)两层,本合集当前不发布这两层:页面与索引的完整性由整站签名覆盖,清单只回答「这个包的每个文件是不是发布时的那一份」。
 
@@ -211,7 +215,7 @@ dsc-humanize-inner-asset/
 | `TAGS_DUPLICATE` | 警告 | 词表内出现重复标签 | 去重;不阻断发布 |
 | `TAG_NOT_DECLARED` | 错误 | 条目标签不在词表内 | 改标签,或先扩词表再提交 |
 | `ASSETS_INDEX_INVALID` | 错误 | 条目字段缺失、取值非法或含多余字段 | 按索引字段修 `assets.json` |
-| `ASSET_TYPES_INVALID` | 错误 | 条目 `types` 为空、重复或含四类之外的标识 | 只写 persona、labels、strategies、injection |
+| `ASSET_TYPES_INVALID` | 错误 | 条目 `types` 为空、重复或含五类之外的标识 | 只写 persona、labels、strategies、injection、examples |
 | `ASSET_TYPES_MISMATCH` | 错误 | 条目 `types` 与 latest 版本的 `asset.json` 不一致 | 同步索引或改包 |
 | `VERSIONS_INVALID` | 错误 | `versions.json` 结构或版本号非法 | 按降序、无重复、含 `latest` 修正 |
 | `VERSION_DIR_MISSING` | 错误 | 版本列表里有目录不存在 | 补目录,或从列表移除 |
@@ -231,7 +235,7 @@ dsc-humanize-inner-asset/
 2. 在该包目录的 `versions.json` 里登记版本,按降序排列,`latest` 指向当前版本。
 3. 在 `assets.json` 增加条目,写 `id`、`author`、`tag` 与 `types`;在 `assets/<author>/asset_manifest.json` 登记包标识。
 4. 本地跑 `node scripts/verify-collection.mjs --dir .`;通过后跑 `node scripts/build-collection.mjs --dir . --out dist`,构建会为每个包目录写出包层清单 `manifest.json`。
-5. CI 用合集 EEC 私钥对 `dist/` 做整站签名并发布。签名脚本不在本仓库,本仓库只准备未签名的 `dist/`;`manifest.json` 与其他 `.json` 一样在这一步被签名,产物是 `manifest.json.sig`。
+5. 工作流在配置好 secret 与 Pages 后运行:先做未签名检查,再由 [sign-site.mjs](scripts/sign-site.mjs) 用 secret 注入的合集 EEC 私钥对 `dist/` 做整站签名,经 [verify-site.mjs](scripts/verify-site.mjs) 与发布目录校验通过后上传并部署 Pages;`manifest.json` 与其他 `.json` 一样在这一步被签名,产物是 `manifest.json.sig`。
 
 任何一步失败都中止发布,不产出部分发布内容。
 
@@ -243,15 +247,24 @@ node scripts/verify-collection.mjs --dir . --json     # 以 JSON 输出结果
 node scripts/verify-collection.mjs --dir . --self-test # 资产包规则自检
 node scripts/build-collection.mjs --dir . --out dist  # 校验通过后生成 dist/ 与包层清单
 node scripts/verify-collection.mjs --dir dist --spec-dir . --require-manifests --require-manifest-signatures
-                                                      # 发布前复核 dist/:清单必须齐全,签名必须就位
+                                                       # 发布前复核 dist/:清单必须齐全,签名必须就位
+node scripts/verify-site.mjs --dir dist --unsigned      # 检查未签名构建产物:无 .sig、web_files.json、eec.pem
+node scripts/sign-site.mjs --dir dist --dry-run         # 检查证书与待签名文件清单,不读私钥、不写文件
 ```
 
-- 脚本零依赖,只用 Node 内置模块;不需要安装依赖。清单验签用系统自带 `openssl`,没有 openssl 时只警告并核对签名形状。
-- 校验与构建不涉及任何私钥;证书只被解析与验链,不会被生成或替换。
+- 脚本零依赖,只用 Node 内置模块与系统 `openssl`;不需要安装依赖。合集校验中的清单验签在没有 openssl 时只警告并核对签名形状;整站签名与验签脚本需要 OpenSSL 3.0 及以上版本。
+- 校验与构建不涉及任何私钥;签名脚本只在调用方通过环境变量或参数提供私钥时使用私钥;证书只被解析与验链,不会被生成或替换。
+- `--unsigned` 检查不需要私钥,也不需要 OpenSSL;`--dry-run` 只读取公开证书并列出待签名文件,不读取私钥、不写出文件。真实本地签名需要发布方通过 `DSC_HUMANIZE_INNER_ASSET_EEC_SECRET` 或 `--key` 提供合集 EEC 私钥后执行 `node scripts/sign-site.mjs --dir dist --require-key`,验签命令为 `node scripts/verify-site.mjs --dir dist --root-ca certs/dsc-humanize/dsc-humanize-root-ca.crt`;完整说明见 [Pages 整站签名与发布](docs/design/pages-publishing.md)。
+- 校验按包声明的 `formatVersion` 判定格式特性:1.0.0 包不得使用 `examples` 类型、`exclude_keywords`、`patterns` 与规则 `dimension`;已收录的 1.0.0 包仍可校验通过。
 - 包层清单缺失默认只警告(存量兼容),清单存在但覆盖不全或哈希不符一律按错误;发布目录复核时用 `--require-manifests` 与 `--require-manifest-signatures` 把两种缺失升为错误。
 - `--spec-dir` 让校验读源码树的规范区;`dist/` 不含 `specs/`,复核发布目录时指向源码根目录。
 - 空合集也能直接通过:索引为空时没有包需要校验,构建仍会产出索引与公开材料。
 - `dist/` 是构建产物,不进版本库。
+
+### 发布与验证边界
+
+- 本仓库本地代码已具备:合集校验、`dist/` 构建、未签名产物检查、整站签名脚本(需要外部提供合集 EEC 私钥)、整站验签脚本,以及签名与复核通过后上传 Pages artifact 并部署的工作流。
+- 真实签名、CI secret 注入、Pages 部署与 `dsc-humanize` 消费方取件需要在发布方配置 `DSC_HUMANIZE_INNER_ASSET_EEC_SECRET` 与 GitHub Actions Pages 发布源并运行工作流后验证;本地脚本检查不等于真实签名已经完成或站点已经部署。
 
 ## 联调地址
 
@@ -274,6 +287,7 @@ node scripts/verify-collection.mjs --dir dist --spec-dir . --require-manifests -
 - 资产包不做代码签名。用户导入后可以改、可以再导出,没有锁定项。
 - 包层清单绑定发布时的字节:内容一变就换版本目录,清单随构建重写;清单内容变化时构建会删掉不再匹配的旧 `manifest.json.sig`,不让失效签名留在产物里。
 - 签名覆盖文件字节:换行、缩进或空白的任何改动都会让校验失败,仓库统一使用 LF。
+- 真实发布需要发布方配置 `DSC_HUMANIZE_INNER_ASSET_EEC_SECRET` 与 GitHub Actions Pages 发布源;缺 secret 时签名步骤失败,不会部署未签名产物。
 
 ## 许可
 

@@ -12,6 +12,7 @@
 | [../schemas/content/labels.schema.json](../schemas/content/labels.schema.json) | 分类标签集内容项的 Schema |
 | [../schemas/content/strategies.schema.json](../schemas/content/strategies.schema.json) | 策略规则内容项的 Schema |
 | [../schemas/content/injection.schema.json](../schemas/content/injection.schema.json) | 注入文本内容项的 Schema |
+| [../schemas/content/examples.schema.json](../schemas/content/examples.schema.json) | 对比示例内容项的 Schema(格式 1.1.0 新增) |
 
 规范正文不在本仓库复制,直接引用模板仓库的 [specs/asset-package-spec.md](https://github.com/omds-chat/dsc-humanize-asset-template/blob/main/specs/asset-package-spec.md)。
 
